@@ -44,16 +44,15 @@ public class OrderController {
         if (partyId == null && partyType == null) {
             return ResponseEntity.ok(service.findAll(startDate, endDate));
         }
-        if (partyId == null || partyId <= 0
-                || !(PartyOrderRelationService.BUYING_PARTY_TYPE.equals(partyType)
-                || PartyOrderRelationService.SELLING_PARTY_TYPE.equals(partyType))) {
+        String resolvedType = resolveActualPartyType(partyType);
+        if (partyId == null || partyId <= 0 || resolvedType == null) {
             return ResponseEntity.badRequest().build();
         }
         if (startDate == null && endDate == null) {
-            return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(partyId, partyType));
+            return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(partyId, resolvedType));
         }
         return ResponseEntity.ok(service.findActiveByPartyIdAndPartyType(
-                partyId, partyType, startDate, endDate
+                partyId, resolvedType, startDate, endDate
         ));
     }
 
@@ -63,15 +62,28 @@ public class OrderController {
             @RequestParam String partyType,
             @RequestParam(required = false) Integer tripId
     ) {
-        if (partyId == null || partyId <= 0 || partyType == null || partyType.isBlank()
+        String resolvedType = resolveActualPartyType(partyType);
+        if (partyId == null || partyId <= 0 || resolvedType == null
                 || (tripId != null && tripId <= 0)) {
             return ResponseEntity.badRequest().build();
         }
         BigDecimal total = tripId == null
-                ? service.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(partyId, partyType)
+                ? service.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(partyId, resolvedType)
                 : service.sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
-                        tripId, partyId, partyType);
+                        tripId, partyId, resolvedType);
         return ResponseEntity.ok(total.setScale(0, RoundingMode.HALF_UP));
+    }
+
+    private String resolveActualPartyType(String partyType) {
+        if (PartyOrderRelationService.BUYING_PARTY_TYPE.equals(partyType)
+                || PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE.equals(partyType)) {
+            return PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE;
+        }
+        if (PartyOrderRelationService.SELLING_PARTY_TYPE.equals(partyType)
+                || PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE.equals(partyType)) {
+            return PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE;
+        }
+        return null;
     }
 
     @GetMapping("/{id}")

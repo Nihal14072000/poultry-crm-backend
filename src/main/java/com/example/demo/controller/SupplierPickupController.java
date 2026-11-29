@@ -107,15 +107,27 @@ public class SupplierPickupController {
             return ResponseEntity.badRequest().build();
         }
         Order tripAnchor = findTripAnchorOrder(pickup);
-        if (tripAnchor == null) {
+        Integer tripId = tripAnchor != null
+                ? tripAnchor.getTripId()
+                : (orders == null ? null : orders.stream()
+                        .map(Order::getTripId)
+                        .filter(java.util.Objects::nonNull)
+                        .findFirst()
+                        .orElse(null));
+        if (tripId == null) {
             return ResponseEntity.badRequest().build();
         }
         partyOrderRelationService.replaceOrders(
                 pickup.getBuyingPartyId(), orders,
-                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE, tripAnchor.getTripId());
-        return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                tripAnchor.getTripId(), pickup.getBuyingPartyId(),
-                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE, tripId);
+        List<Order> savedOrders = partyOrderRelationService.findActiveOrders(
+                tripId, pickup.getBuyingPartyId(),
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE);
+        if (pickup.getActualOrderId() == null && !savedOrders.isEmpty()) {
+            pickup.setActualOrderId(savedOrders.get(0).getId());
+            service.update(id, pickup);
+        }
+        return ResponseEntity.ok(savedOrders);
     }
 
     private Order findTripAnchorOrder(SupplierPickup pickup) {

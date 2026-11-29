@@ -96,15 +96,27 @@ public class VendorDeliveryController {
             return ResponseEntity.badRequest().build();
         }
         Order tripAnchor = findTripAnchorOrder(delivery);
-        if (tripAnchor == null) {
+        Integer tripId = tripAnchor != null
+                ? tripAnchor.getTripId()
+                : (orders == null ? null : orders.stream()
+                        .map(Order::getTripId)
+                        .filter(java.util.Objects::nonNull)
+                        .findFirst()
+                        .orElse(null));
+        if (tripId == null) {
             return ResponseEntity.badRequest().build();
         }
         partyOrderRelationService.replaceOrders(
                 delivery.getSellingPartyId(), orders,
-                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE, tripAnchor.getTripId());
-        return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                tripAnchor.getTripId(), delivery.getSellingPartyId(),
-                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE, tripId);
+        List<Order> savedOrders = partyOrderRelationService.findActiveOrders(
+                tripId, delivery.getSellingPartyId(),
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
+        if (delivery.getActualOrderId() == null && !savedOrders.isEmpty()) {
+            delivery.setActualOrderId(savedOrders.get(0).getId());
+            service.update(id, delivery);
+        }
+        return ResponseEntity.ok(savedOrders);
     }
 
     private Order findTripAnchorOrder(VendorDelivery delivery) {
