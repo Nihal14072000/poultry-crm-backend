@@ -80,6 +80,58 @@ class PartyOrderRelationRepositoryIntegrationTest {
     }
 
     @Test
+    void partyPageCanAggregateActualOrdersAcrossTripsWhileDeliveryLookupStaysTripScoped() {
+        Order firstTripOrder = persistOrder(10);
+        Order secondTripOrder = persistOrder(20);
+
+        persistRelation(250, "VENDOR_DELIVERY", firstTripOrder.getId());
+        persistRelation(250, "VENDOR_DELIVERY", secondTripOrder.getId());
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Order> partyPageOrders =
+                orderRepository.findActiveByPartyIdAndPartyType(1L, 250, "VENDOR_DELIVERY");
+        List<Order> deliveryScreenOrders =
+                orderRepository.findActiveByTripIdAndPartyIdAndPartyType(
+                        1L, 10, 250, "VENDOR_DELIVERY");
+
+        assertThat(partyPageOrders)
+                .extracting(Order::getId)
+                .containsExactlyInAnyOrder(firstTripOrder.getId(), secondTripOrder.getId());
+        assertThat(deliveryScreenOrders)
+                .extracting(Order::getId)
+                .containsExactly(firstTripOrder.getId());
+    }
+
+    @Test
+    void sumsActualOrderWeightTimesRateAcrossTripsAndForASpecificTrip() {
+        Order firstTripOrder = persistOrder(10);
+        firstTripOrder.setWeight(new BigDecimal("10.00"));
+        firstTripOrder.setRate(new BigDecimal("5.00"));
+        entityManager.merge(firstTripOrder);
+
+        Order secondTripOrder = persistOrder(20);
+        secondTripOrder.setWeight(new BigDecimal("20.00"));
+        secondTripOrder.setRate(new BigDecimal("5.00"));
+        entityManager.merge(secondTripOrder);
+
+        persistRelation(250, "SUPPLIER_PICKUP", firstTripOrder.getId());
+        persistRelation(250, "SUPPLIER_PICKUP", secondTripOrder.getId());
+        entityManager.flush();
+        entityManager.clear();
+
+        assertThat(orderRepository.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(
+                1L, 250, "SUPPLIER_PICKUP"
+        )).isEqualByComparingTo("150.00");
+        assertThat(orderRepository.sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
+                1L, 10, 250, "SUPPLIER_PICKUP"
+        )).isEqualByComparingTo("50.00");
+        assertThat(orderRepository.sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
+                1L, 20, 250, "SUPPLIER_PICKUP"
+        )).isEqualByComparingTo("100.00");
+    }
+
+    @Test
     void sumsActiveOrderWeightTimesRateForTheRequestedPartyAndType() {
         Order matchingOrder = persistOrder(null);
         matchingOrder.setWeight(new BigDecimal("12.50"));

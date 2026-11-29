@@ -16,6 +16,31 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
     void deleteByTripId(@Param("tripId") Integer tripId);
 
     @Query("""
+            select coalesce(sum(coalesce(o.weight, 0) * coalesce(o.rate, 0)), 0)
+            from Order o
+            where o.tenantId = :tenantId
+              and o.tripId = :tripId
+              and o.isActive = true
+              and o.isDeleted = false
+              and exists (
+                  select relation.relationId
+                  from PartyOrderRelation relation
+                  where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
+                    and relation.partyId = :partyId
+                    and relation.partyType = :partyType
+                    and relation.isActive = true
+                    and relation.isDeleted = false
+              )
+            """)
+    BigDecimal sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
+            @Param("tenantId") Long tenantId,
+            @Param("tripId") Integer tripId,
+            @Param("partyId") Integer partyId,
+            @Param("partyType") String partyType
+    );
+
+    @Query("""
             select o from Order o
             where o.tenantId = :tenantId
               and o.isActive = true
@@ -39,6 +64,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
@@ -62,6 +88,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
@@ -85,6 +112,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
@@ -110,6 +138,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
