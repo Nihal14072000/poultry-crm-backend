@@ -40,6 +40,15 @@ public class OrderService extends CrudService<Order> {
         return repository.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(TenantContext.requireTenantId(), partyId, partyType);
     }
 
+    public BigDecimal sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
+            Integer tripId,
+            Integer partyId,
+            String partyType
+    ) {
+        return repository.sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
+                TenantContext.requireTenantId(), tripId, partyId, partyType);
+    }
+
     public List<Order> findActiveByPartyIdAndPartyType(
             Integer partyId,
             String partyType,
