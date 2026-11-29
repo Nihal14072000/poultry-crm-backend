@@ -64,13 +64,12 @@ public class SupplierPickupService extends CrudService<SupplierPickup> {
                 ? null
                 : buyingPartyService.findById(pickup.getBuyingPartyId()).orElse(null);
 
+        List<Order> actualOrders = findActualOrdersForPickup(pickup);
+
         return SupplierPickupRetrieveResponse.builder()
                 .id(pickup.getId())
                 .buyingParty(buyingParty)
-                .actualOrders(pickup.getBuyingPartyId() == null
-                        ? List.of()
-                        : partyOrderRelationService.findActiveOrders(
-                                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE))
+                .actualOrders(actualOrders)
                 .note(pickup.getNote())
                 .isActive(pickup.getIsActive())
                 .isDeleted(pickup.getIsDeleted())
@@ -79,5 +78,18 @@ public class SupplierPickupService extends CrudService<SupplierPickup> {
                 .createdBy(pickup.getCreatedBy())
                 .updatedBy(pickup.getUpdatedBy())
                 .build();
+    }
+
+    private List<Order> findActualOrdersForPickup(SupplierPickup pickup) {
+        if (pickup.getBuyingPartyId() == null || pickup.getActualOrderId() == null) {
+            return List.of();
+        }
+        return orderService.findById(pickup.getActualOrderId())
+                .filter(actualOrder -> actualOrder.getTripId() != null)
+                .map(actualOrder -> partyOrderRelationService.findActiveOrders(
+                        actualOrder.getTripId(),
+                        pickup.getBuyingPartyId(),
+                        PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE))
+                .orElseGet(List::of);
     }
 }

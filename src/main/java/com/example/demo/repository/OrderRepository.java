@@ -39,6 +39,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
@@ -62,6 +63,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
@@ -85,6 +87,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true
@@ -110,6 +113,7 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
                   select relation.relationId
                   from PartyOrderRelation relation
                   where relation.orderId = o.id
+                    and relation.tenantId = :tenantId
                     and relation.partyId = :partyId
                     and relation.partyType = :partyType
                     and relation.isActive = true

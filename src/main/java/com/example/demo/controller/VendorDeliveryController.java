@@ -1,8 +1,8 @@
 package com.example.demo.controller;
 
-import com.example.demo.dto.VendorDeliveryWriteRequest;
 import com.example.demo.entity.Order;
 import com.example.demo.entity.VendorDelivery;
+import com.example.demo.service.OrderService;
 import com.example.demo.service.PartyOrderRelationService;
 import com.example.demo.service.VendorDeliveryService;
 import org.springframework.http.HttpStatus;
@@ -23,13 +23,16 @@ import java.util.List;
 public class VendorDeliveryController {
     private final VendorDeliveryService service;
     private final PartyOrderRelationService partyOrderRelationService;
+    private final OrderService orderService;
 
     public VendorDeliveryController(
             VendorDeliveryService service,
-            PartyOrderRelationService partyOrderRelationService
+            PartyOrderRelationService partyOrderRelationService,
+            OrderService orderService
     ) {
         this.service = service;
         this.partyOrderRelationService = partyOrderRelationService;
+        this.orderService = orderService;
     }
 
     @GetMapping
@@ -70,8 +73,13 @@ public class VendorDeliveryController {
         if (delivery.getSellingPartyId() == null) {
             return ResponseEntity.badRequest().build();
         }
+        Order tripAnchor = findTripAnchorOrder(delivery);
+        if (tripAnchor == null) {
+            return ResponseEntity.badRequest().build();
+        }
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                delivery.getSellingPartyId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
+                tripAnchor.getTripId(), delivery.getSellingPartyId(),
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
     }
 
     @PutMapping("/{id}/orders")
@@ -86,10 +94,24 @@ public class VendorDeliveryController {
         if (delivery.getSellingPartyId() == null) {
             return ResponseEntity.badRequest().build();
         }
+        Order tripAnchor = findTripAnchorOrder(delivery);
+        if (tripAnchor == null) {
+            return ResponseEntity.badRequest().build();
+        }
         partyOrderRelationService.replaceOrders(
-                delivery.getSellingPartyId(), orders, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
+                delivery.getSellingPartyId(), orders,
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE, tripAnchor.getTripId());
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                delivery.getSellingPartyId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
+                tripAnchor.getTripId(), delivery.getSellingPartyId(),
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
+    }
+
+    private Order findTripAnchorOrder(VendorDelivery delivery) {
+        if (delivery.getActualOrderId() == null) {
+            return null;
+        }
+        Order actualOrder = orderService.findById(delivery.getActualOrderId()).orElse(null);
+        return actualOrder != null && actualOrder.getTripId() != null ? actualOrder : null;
     }
 
     private VendorDelivery toEntity(VendorDeliveryWriteRequest request) {

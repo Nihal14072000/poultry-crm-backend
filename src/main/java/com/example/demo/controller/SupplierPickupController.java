@@ -4,6 +4,7 @@ import com.example.demo.dto.SupplierPickupRetrieveResponse;
 import com.example.demo.dto.SupplierPickupWriteRequest;
 import com.example.demo.entity.Order;
 import com.example.demo.entity.SupplierPickup;
+import com.example.demo.service.OrderService;
 import com.example.demo.service.PartyOrderRelationService;
 import com.example.demo.service.SupplierPickupService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -25,13 +26,16 @@ import java.util.List;
 public class SupplierPickupController {
     private final SupplierPickupService service;
     private final PartyOrderRelationService partyOrderRelationService;
+    private final OrderService orderService;
 
     public SupplierPickupController(
             SupplierPickupService service,
-            PartyOrderRelationService partyOrderRelationService
+            PartyOrderRelationService partyOrderRelationService,
+            OrderService orderService
     ) {
         this.service = service;
         this.partyOrderRelationService = partyOrderRelationService;
+        this.orderService = orderService;
     }
 
     @GetMapping
@@ -47,7 +51,7 @@ public class SupplierPickupController {
     @GetMapping("/{id}/retrieve")
     @Operation(
             summary = "Retrieve supplier pickup details",
-            description = "Returns the supplier pickup with its buying party, actual order, and related orders. Returns 404 if it does not exist."
+            description = "Returns the supplier pickup with its buying party, trip-scoped actual orders, and related orders. Returns 404 if it does not exist."
     )
     public ResponseEntity<SupplierPickupRetrieveResponse> retrieve(@PathVariable Integer id) {
         return service.retrieve(id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
@@ -81,8 +85,13 @@ public class SupplierPickupController {
         if (pickup.getBuyingPartyId() == null) {
             return ResponseEntity.badRequest().build();
         }
+        Order tripAnchor = findTripAnchorOrder(pickup);
+        if (tripAnchor == null) {
+            return ResponseEntity.badRequest().build();
+        }
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
+                tripAnchor.getTripId(), pickup.getBuyingPartyId(),
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
     }
 
     @PutMapping("/{id}/orders")
@@ -97,10 +106,24 @@ public class SupplierPickupController {
         if (pickup.getBuyingPartyId() == null) {
             return ResponseEntity.badRequest().build();
         }
+        Order tripAnchor = findTripAnchorOrder(pickup);
+        if (tripAnchor == null) {
+            return ResponseEntity.badRequest().build();
+        }
         partyOrderRelationService.replaceOrders(
-                pickup.getBuyingPartyId(), orders, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE);
+                pickup.getBuyingPartyId(), orders,
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE, tripAnchor.getTripId());
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
+                tripAnchor.getTripId(), pickup.getBuyingPartyId(),
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
+    }
+
+    private Order findTripAnchorOrder(SupplierPickup pickup) {
+        if (pickup.getActualOrderId() == null) {
+            return null;
+        }
+        Order actualOrder = orderService.findById(pickup.getActualOrderId()).orElse(null);
+        return actualOrder != null && actualOrder.getTripId() != null ? actualOrder : null;
     }
 
     private SupplierPickup toEntity(SupplierPickupWriteRequest request) {
