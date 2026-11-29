@@ -80,6 +80,30 @@ class PartyOrderRelationRepositoryIntegrationTest {
     }
 
     @Test
+    void partyPageCanAggregateActualOrdersAcrossTripsWhileDeliveryLookupStaysTripScoped() {
+        Order firstTripOrder = persistOrder(10);
+        Order secondTripOrder = persistOrder(20);
+
+        persistRelation(250, "VENDOR_DELIVERY", firstTripOrder.getId());
+        persistRelation(250, "VENDOR_DELIVERY", secondTripOrder.getId());
+        entityManager.flush();
+        entityManager.clear();
+
+        List<Order> partyPageOrders =
+                orderRepository.findActiveByPartyIdAndPartyType(1L, 250, "VENDOR_DELIVERY");
+        List<Order> deliveryScreenOrders =
+                orderRepository.findActiveByTripIdAndPartyIdAndPartyType(
+                        1L, 10, 250, "VENDOR_DELIVERY");
+
+        assertThat(partyPageOrders)
+                .extracting(Order::getId)
+                .containsExactlyInAnyOrder(firstTripOrder.getId(), secondTripOrder.getId());
+        assertThat(deliveryScreenOrders)
+                .extracting(Order::getId)
+                .containsExactly(firstTripOrder.getId());
+    }
+
+    @Test
     void sumsActiveOrderWeightTimesRateForTheRequestedPartyAndType() {
         Order matchingOrder = persistOrder(null);
         matchingOrder.setWeight(new BigDecimal("12.50"));
