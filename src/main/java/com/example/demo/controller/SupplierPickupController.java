@@ -74,11 +74,15 @@ public class SupplierPickupController {
 
     @GetMapping("/{id}/orders")
     public ResponseEntity<List<Order>> findOrders(@PathVariable Integer id) {
-        if (service.findById(id).isEmpty()) {
+        SupplierPickup pickup = service.findById(id).orElse(null);
+        if (pickup == null) {
             return ResponseEntity.notFound().build();
         }
+        if (pickup.getBuyingPartyId() == null) {
+            return ResponseEntity.badRequest().build();
+        }
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                id, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
+                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
     }
 
     @PutMapping("/{id}/orders")
@@ -86,13 +90,17 @@ public class SupplierPickupController {
             @PathVariable Integer id,
             @RequestBody List<Order> orders
     ) {
-        if (service.findById(id).isEmpty()) {
+        SupplierPickup pickup = service.findById(id).orElse(null);
+        if (pickup == null) {
             return ResponseEntity.notFound().build();
         }
+        if (pickup.getBuyingPartyId() == null) {
+            return ResponseEntity.badRequest().build();
+        }
         partyOrderRelationService.replaceOrders(
-                id, orders, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE);
+                pickup.getBuyingPartyId(), orders, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE);
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                id, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
+                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE));
     }
 
     private SupplierPickup toEntity(SupplierPickupWriteRequest request) {

@@ -119,8 +119,9 @@ public class PartyOrderRelationService {
             String partyType,
             Integer tripId
     ) {
-        // Trip orders must be isolated by trip. A null tripId is reserved for
-        // actual pickup/delivery records, whose party IDs are their record IDs.
+        // Trip orders are isolated by trip. For actual pickup/delivery relationships,
+        // partyId always identifies the Buying Party or Selling Party master record;
+        // partyType distinguishes the relationship context.
         long tenantId = TenantContext.requireTenantId();
         List<PartyOrderRelation> relations = tripId == null
                 ? repository.findByPartyIdAndPartyType(partyId, partyType)
