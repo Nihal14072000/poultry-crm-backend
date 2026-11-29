@@ -60,14 +60,18 @@ public class OrderController {
     @GetMapping("/total")
     public ResponseEntity<BigDecimal> getPartyOrderTotal(
             @RequestParam Integer partyId,
-            @RequestParam String partyType
+            @RequestParam String partyType,
+            @RequestParam(required = false) Integer tripId
     ) {
-        if (partyId <= 0 || partyType.isBlank()) {
+        if (partyId == null || partyId <= 0 || partyType == null || partyType.isBlank()
+                || (tripId != null && tripId <= 0)) {
             return ResponseEntity.badRequest().build();
         }
-        return ResponseEntity.ok(
-                service.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(partyId, partyType).setScale(0, RoundingMode.HALF_UP)
-        );
+        BigDecimal total = tripId == null
+                ? service.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(partyId, partyType)
+                : service.sumActiveOrderWeightTimesRateByTripIdAndPartyIdAndPartyType(
+                        tripId, partyId, partyType);
+        return ResponseEntity.ok(total.setScale(0, RoundingMode.HALF_UP));
     }
 
     @GetMapping("/{id}")
