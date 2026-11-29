@@ -61,34 +61,34 @@ class PartyOrderRelationServiceTest {
     }
 
     @Test
-    void replacingSupplierPickupOrdersDeactivatesOnlyThatPickupRelations() {
-        assertActualOrderRelationsAreScopedToRecord(
-                25, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE);
+    void replacingSupplierPickupOrdersUsesBuyingPartyMasterIdAndPartyType() {
+        assertActualOrderRelationsAreScopedToParty(
+                250, PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE);
     }
 
     @Test
-    void replacingVendorDeliveryOrdersDeactivatesOnlyThatDeliveryRelations() {
-        assertActualOrderRelationsAreScopedToRecord(
-                35, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
+    void replacingVendorDeliveryOrdersUsesSellingPartyMasterIdAndPartyType() {
+        assertActualOrderRelationsAreScopedToParty(
+                350, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
     }
 
-    private void assertActualOrderRelationsAreScopedToRecord(Integer recordId, String partyType) {
+    private void assertActualOrderRelationsAreScopedToParty(Integer partyId, String partyType) {
         var repository = mock(PartyOrderRelationRepository.class);
         var orderService = mock(OrderService.class);
         var actualRecordRelation = new PartyOrderRelation();
         actualRecordRelation.setIsActive(true);
         actualRecordRelation.setIsDeleted(false);
-        when(repository.findByPartyIdAndPartyType(recordId, partyType))
+        when(repository.findByPartyIdAndPartyType(partyId, partyType))
                 .thenReturn(List.of(actualRecordRelation));
 
         var service = new PartyOrderRelationService(repository, orderService);
-        service.replaceOrders(recordId, List.of(), partyType);
+        service.replaceOrders(partyId, List.of(), partyType);
 
         assertEquals(false, actualRecordRelation.getIsActive());
         assertEquals(true, actualRecordRelation.getIsDeleted());
-        verify(repository).findByPartyIdAndPartyType(recordId, partyType);
+        verify(repository).findByPartyIdAndPartyType(partyId, partyType);
         verify(repository, never()).findByPartyIdAndPartyTypeAndTripId(
-                recordId, partyType, null);
+                partyId, partyType, null);
         verify(repository).saveAll(anyList());
     }
 }

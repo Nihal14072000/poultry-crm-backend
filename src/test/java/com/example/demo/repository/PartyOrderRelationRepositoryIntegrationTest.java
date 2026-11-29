@@ -54,24 +54,27 @@ class PartyOrderRelationRepositoryIntegrationTest {
     }
 
     @Test
-    void actualPickupAndDeliveryLookupsRemainScopedToTheirRecordIdsAndPartyTypes() {
+    void actualPickupAndDeliveryLookupsUsePartyMasterIdsAndDistinctPartyTypes() {
         Order actualPickupOrder = persistOrder(null);
+        Order secondPickupOrder = persistOrder(null);
         Order actualDeliveryOrder = persistOrder(null);
         Order proposedOrder = persistOrder(7);
 
         PartyOrderRelation pickupRelation =
-                persistRelation(25, "SUPPLIER_PICKUP", actualPickupOrder.getId());
+                persistRelation(250, "SUPPLIER_PICKUP", actualPickupOrder.getId());
+        PartyOrderRelation secondPickupRelation =
+                persistRelation(250, "SUPPLIER_PICKUP", secondPickupOrder.getId());
         PartyOrderRelation deliveryRelation =
-                persistRelation(35, "VENDOR_DELIVERY", actualDeliveryOrder.getId());
-        persistRelation(25, "B", proposedOrder.getId());
-        persistRelation(35, "S", proposedOrder.getId());
+                persistRelation(350, "VENDOR_DELIVERY", actualDeliveryOrder.getId());
+        persistRelation(250, "B", proposedOrder.getId());
+        persistRelation(350, "S", proposedOrder.getId());
         entityManager.flush();
         entityManager.clear();
 
-        assertThat(repository.findByPartyIdAndPartyType(25, "SUPPLIER_PICKUP"))
+        assertThat(repository.findByPartyIdAndPartyType(250, "SUPPLIER_PICKUP"))
                 .extracting(PartyOrderRelation::getRelationId)
-                .containsExactly(pickupRelation.getRelationId());
-        assertThat(repository.findByPartyIdAndPartyType(35, "VENDOR_DELIVERY"))
+                .containsExactly(pickupRelation.getRelationId(), secondPickupRelation.getRelationId());
+        assertThat(repository.findByPartyIdAndPartyType(350, "VENDOR_DELIVERY"))
                 .extracting(PartyOrderRelation::getRelationId)
                 .containsExactly(deliveryRelation.getRelationId());
     }
@@ -88,13 +91,13 @@ class PartyOrderRelationRepositoryIntegrationTest {
         otherPartyOrder.setRate(new BigDecimal("10.00"));
         entityManager.merge(otherPartyOrder);
 
-        persistRelation(25, "SUPPLIER_PICKUP", matchingOrder.getId());
-        persistRelation(26, "SUPPLIER_PICKUP", otherPartyOrder.getId());
+        persistRelation(250, "SUPPLIER_PICKUP", matchingOrder.getId());
+        persistRelation(260, "SUPPLIER_PICKUP", otherPartyOrder.getId());
         entityManager.flush();
         entityManager.clear();
 
         assertThat(orderRepository.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(
-                1L, 25, "SUPPLIER_PICKUP"
+                1L, 250, "SUPPLIER_PICKUP"
         )).isEqualByComparingTo("50.00");
         assertThat(orderRepository.sumActiveOrderWeightTimesRateByPartyIdAndPartyType(
                 1L, 99, "SUPPLIER_PICKUP"

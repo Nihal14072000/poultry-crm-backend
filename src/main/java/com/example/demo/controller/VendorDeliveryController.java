@@ -63,11 +63,15 @@ public class VendorDeliveryController {
 
     @GetMapping("/{id}/orders")
     public ResponseEntity<List<Order>> findOrders(@PathVariable Integer id) {
-        if (service.findById(id).isEmpty()) {
+        VendorDelivery delivery = service.findById(id).orElse(null);
+        if (delivery == null) {
             return ResponseEntity.notFound().build();
         }
+        if (delivery.getSellingPartyId() == null) {
+            return ResponseEntity.badRequest().build();
+        }
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                id, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
+                delivery.getSellingPartyId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
     }
 
     @PutMapping("/{id}/orders")
@@ -75,13 +79,17 @@ public class VendorDeliveryController {
             @PathVariable Integer id,
             @RequestBody List<Order> orders
     ) {
-        if (service.findById(id).isEmpty()) {
+        VendorDelivery delivery = service.findById(id).orElse(null);
+        if (delivery == null) {
             return ResponseEntity.notFound().build();
         }
+        if (delivery.getSellingPartyId() == null) {
+            return ResponseEntity.badRequest().build();
+        }
         partyOrderRelationService.replaceOrders(
-                id, orders, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
+                delivery.getSellingPartyId(), orders, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
         return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(
-                id, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
+                delivery.getSellingPartyId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE));
     }
 
     private VendorDelivery toEntity(VendorDeliveryWriteRequest request) {
