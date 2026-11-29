@@ -56,11 +56,14 @@ class PartyOrderRelationRepositoryIntegrationTest {
     @Test
     void actualPickupAndDeliveryLookupsUsePartyMasterIdsAndDistinctPartyTypes() {
         Order actualPickupOrder = persistOrder(null);
+        Order secondPickupOrder = persistOrder(null);
         Order actualDeliveryOrder = persistOrder(null);
         Order proposedOrder = persistOrder(7);
 
         PartyOrderRelation pickupRelation =
                 persistRelation(250, "SUPPLIER_PICKUP", actualPickupOrder.getId());
+        PartyOrderRelation secondPickupRelation =
+                persistRelation(250, "SUPPLIER_PICKUP", secondPickupOrder.getId());
         PartyOrderRelation deliveryRelation =
                 persistRelation(350, "VENDOR_DELIVERY", actualDeliveryOrder.getId());
         persistRelation(250, "B", proposedOrder.getId());
@@ -70,7 +73,7 @@ class PartyOrderRelationRepositoryIntegrationTest {
 
         assertThat(repository.findByPartyIdAndPartyType(250, "SUPPLIER_PICKUP"))
                 .extracting(PartyOrderRelation::getRelationId)
-                .containsExactly(pickupRelation.getRelationId());
+                .containsExactly(pickupRelation.getRelationId(), secondPickupRelation.getRelationId());
         assertThat(repository.findByPartyIdAndPartyType(350, "VENDOR_DELIVERY"))
                 .extracting(PartyOrderRelation::getRelationId)
                 .containsExactly(deliveryRelation.getRelationId());
