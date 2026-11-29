@@ -51,7 +51,7 @@ public class SupplierPickupController {
     @GetMapping("/{id}/retrieve")
     @Operation(
             summary = "Retrieve supplier pickup details",
-            description = "Returns the supplier pickup with its buying party, trip-scoped actual orders, and related orders. Returns 404 if it does not exist."
+            description = "Returns the supplier pickup with its buying party and all actual orders associated with that party. Returns 404 if it does not exist."
     )
     public ResponseEntity<SupplierPickupRetrieveResponse> retrieve(@PathVariable Integer id) {
         return service.retrieve(id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
