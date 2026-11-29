@@ -67,8 +67,10 @@ public class SupplierPickupService extends CrudService<SupplierPickup> {
         return SupplierPickupRetrieveResponse.builder()
                 .id(pickup.getId())
                 .buyingParty(buyingParty)
-                .actualOrders(partyOrderRelationService.findActiveOrders(
-                        pickup.getId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE))
+                .actualOrders(pickup.getBuyingPartyId() == null
+                        ? List.of()
+                        : partyOrderRelationService.findActiveOrders(
+                                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE))
                 .note(pickup.getNote())
                 .isActive(pickup.getIsActive())
                 .isDeleted(pickup.getIsDeleted())
