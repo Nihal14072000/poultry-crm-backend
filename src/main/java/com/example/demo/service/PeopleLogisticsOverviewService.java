@@ -4,6 +4,7 @@ import com.example.demo.dto.PeopleLogisticsEmployeeResponse;
 import com.example.demo.dto.PeopleLogisticsOverviewResponse;
 import com.example.demo.dto.PeopleLogisticsPartyDueResponse;
 import com.example.demo.dto.PeopleLogisticsTripResponse;
+import com.example.demo.dto.RecentTripsPageResponse;
 import com.example.demo.entity.Employee;
 import com.example.demo.entity.Trip;
 import com.example.demo.entity.Vehicle;
@@ -16,6 +17,8 @@ import com.example.demo.repository.TripRepository;
 import com.example.demo.repository.VehicleRepository;
 import com.example.demo.security.TenantContext;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -154,6 +157,54 @@ public class PeopleLogisticsOverviewService {
                     .toList()
                 : List.of();
         return new EmployeeData(employees, names);
+    }
+
+    public RecentTripsPageResponse getRecentTrips(int page, int size) {
+        if (page < 0) {
+            throw new IllegalArgumentException("Page index must not be negative");
+        }
+        if (size < 1 || size > 50) {
+            throw new IllegalArgumentException("Page size must be between 1 and 50");
+        }
+
+        long tenantId = TenantContext.requireTenantId();
+        return readOnlyTransaction.execute(status -> {
+            Page<Trip> tripPage = tripRepository.findRecentTripsByTenantId(
+                    tenantId, PageRequest.of(page, size));
+            Map<Integer, Vehicle> vehiclesById = vehicleRepository.findActiveByTenantId(tenantId).stream()
+                    .collect(Collectors.toMap(Vehicle::getId, Function.identity(), (left, right) -> left));
+            Map<Integer, String> employeeNames = employeeRepository.findActiveByTenantId(tenantId).stream()
+                    .collect(Collectors.toMap(
+                            Employee::getId,
+                            employee -> nullToEmpty(employee.getName()),
+                            (left, right) -> left
+                    ));
+
+            List<PeopleLogisticsTripResponse> trips = tripPage.getContent().stream()
+                    .map(trip -> {
+                        Vehicle vehicle = vehiclesById.get(trip.getVehicleId());
+                        return new PeopleLogisticsTripResponse(
+                                trip.getTripId(),
+                                trip.getDate(),
+                                trip.getVehicleId(),
+                                vehicle == null ? "" : nullToEmpty(vehicle.getVehNumber()),
+                                trip.getDriverId(),
+                                employeeNames.getOrDefault(trip.getDriverId(), ""),
+                                nullToEmpty(trip.getRoute()),
+                                trip.getStatus() == null ? "Assigned" : trip.getStatus()
+                        );
+                    })
+                    .toList();
+
+            return new RecentTripsPageResponse(
+                    trips,
+                    tripPage.getNumber(),
+                    tripPage.getSize(),
+                    tripPage.getTotalElements(),
+                    tripPage.getTotalPages(),
+                    tripRepository.countActiveTripsByTenantId(tenantId)
+            );
+        });
     }
 
     private List<TripSnapshot> loadTrips(long tenantId) {
