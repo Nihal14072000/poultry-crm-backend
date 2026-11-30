@@ -10,6 +10,21 @@ import org.springframework.data.repository.query.Param;
 import java.util.List;
 
 public interface TripRepository extends JpaRepository<Trip, Integer> {
+    @Query(value = """
+            select t from Trip t
+            where t.tenantId = :tenantId
+            order by case when t.date is null then 1 else 0 end, t.date desc, t.tripId desc
+            """,
+            countQuery = "select count(t) from Trip t where t.tenantId = :tenantId")
+    Page<Trip> findRecentTripsByTenantId(@Param("tenantId") Long tenantId, Pageable pageable);
+
+    @Query("""
+            select count(t) from Trip t
+            where t.tenantId = :tenantId
+              and (t.status is null or lower(t.status) not in ('completed', 'closed', 'deleted'))
+            """)
+    long countActiveTripsByTenantId(@Param("tenantId") Long tenantId);
+
     @Query("""
             select t from Trip t
             where t.tenantId = :tenantId
