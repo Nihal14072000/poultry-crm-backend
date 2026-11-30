@@ -15,14 +15,20 @@ import com.example.demo.repository.SellingPartyRepository;
 import com.example.demo.repository.TripRepository;
 import com.example.demo.repository.VehicleRepository;
 import com.example.demo.security.TenantContext;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
+import java.util.concurrent.Executor;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -39,6 +45,8 @@ public class PeopleLogisticsOverviewService {
     private final SellingPartyRepository sellingPartyRepository;
     private final OrderRepository orderRepository;
     private final PaymentRepository paymentRepository;
+    private final Executor overviewExecutor;
+    private final TransactionTemplate readOnlyTransaction;
 
     public PeopleLogisticsOverviewService(
             EmployeeRepository employeeRepository,
@@ -47,7 +55,9 @@ public class PeopleLogisticsOverviewService {
             BuyingPartyRepository buyingPartyRepository,
             SellingPartyRepository sellingPartyRepository,
             OrderRepository orderRepository,
-            PaymentRepository paymentRepository
+            PaymentRepository paymentRepository,
+            @Qualifier("peopleLogisticsOverviewExecutor") Executor overviewExecutor,
+            PlatformTransactionManager transactionManager
     ) {
         this.employeeRepository = employeeRepository;
         this.tripRepository = tripRepository;
@@ -56,9 +66,13 @@ public class PeopleLogisticsOverviewService {
         this.sellingPartyRepository = sellingPartyRepository;
         this.orderRepository = orderRepository;
         this.paymentRepository = paymentRepository;
+        this.overviewExecutor = overviewExecutor;
+
+        this.readOnlyTransaction = new TransactionTemplate(transactionManager);
+        this.readOnlyTransaction.setReadOnly(true);
+        this.readOnlyTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
 
-    @Transactional(readOnly = true)
     public PeopleLogisticsOverviewResponse getOverview(
             boolean includeEmployees,
             boolean includeTrips,
@@ -66,40 +80,99 @@ public class PeopleLogisticsOverviewService {
             boolean includeBuyingParties
     ) {
         long tenantId = TenantContext.requireTenantId();
+        boolean needsEmployeeData = includeEmployees || includeTrips;
 
-        List<Employee> employeeRecords = includeEmployees || includeTrips
-                ? employeeRepository.findActiveByTenantId(tenantId)
-                : List.of();
-        List<PeopleLogisticsEmployeeResponse> employees = includeEmployees
-                ? employeeRecords.stream()
-                    .map(employee -> new PeopleLogisticsEmployeeResponse(
-                            employee.getId(), nullToEmpty(employee.getName()), nullToEmpty(employee.getStatus())))
-                    .toList()
-                : List.of();
+        CompletableFuture<EmployeeData> employeeFuture = needsEmployeeData
+                ? asyncRead(() -> loadEmployeeData(tenantId, includeEmployees))
+                : CompletableFuture.completedFuture(new EmployeeData(List.of(), Map.of()));
 
-        List<PeopleLogisticsTripResponse> tripResponses = includeTrips
-                ? loadTrips(tenantId, employeeRecords)
-                : List.of();
+        CompletableFuture<List<TripSnapshot>> tripFuture = includeTrips
+                ? asyncRead(() -> loadTrips(tenantId))
+                : CompletableFuture.completedFuture(List.of());
 
-        List<PeopleLogisticsPartyDueResponse> sellingDues = includeSellingParties
-                ? loadSellingPartyDues(tenantId)
-                : List.of();
+        CompletableFuture<List<PeopleLogisticsPartyDueResponse>> sellingFuture = includeSellingParties
+                ? asyncRead(() -> loadSellingPartyDues(tenantId))
+                : CompletableFuture.completedFuture(List.of());
 
-        List<PeopleLogisticsPartyDueResponse> buyingDues = includeBuyingParties
-                ? loadBuyingPartyDues(tenantId)
-                : List.of();
+        CompletableFuture<List<PeopleLogisticsPartyDueResponse>> buyingFuture = includeBuyingParties
+                ? asyncRead(() -> loadBuyingPartyDues(tenantId))
+                : CompletableFuture.completedFuture(List.of());
 
-        return new PeopleLogisticsOverviewResponse(employees, tripResponses, sellingDues, buyingDues);
+        try {
+            CompletableFuture.allOf(employeeFuture, tripFuture, sellingFuture, buyingFuture).join();
+
+            EmployeeData employeeData = employeeFuture.join();
+            List<PeopleLogisticsTripResponse> tripResponses = tripFuture.join().stream()
+                    .map(trip -> new PeopleLogisticsTripResponse(
+                            trip.id(),
+                            trip.date(),
+                            trip.vehicleId(),
+                            trip.vehicleName(),
+                            trip.driverId(),
+                            employeeData.employeeNames().getOrDefault(trip.driverId(), ""),
+                            trip.route(),
+                            trip.status()
+                    ))
+                    .toList();
+
+            return new PeopleLogisticsOverviewResponse(
+                    employeeData.employees(),
+                    tripResponses,
+                    sellingFuture.join(),
+                    buyingFuture.join()
+            );
+        } catch (CompletionException exception) {
+            employeeFuture.cancel(true);
+            tripFuture.cancel(true);
+            sellingFuture.cancel(true);
+            buyingFuture.cancel(true);
+            throw exception;
+        }
     }
 
-    private List<PeopleLogisticsTripResponse> loadTrips(long tenantId, List<Employee> employees) {
-        Map<Integer, Employee> employeesById = employees.stream()
-                .collect(Collectors.toMap(Employee::getId, Function.identity(), (left, right) -> left));
+    private <T> CompletableFuture<T> asyncRead(java.util.function.Supplier<T> query) {
+        return CompletableFuture.supplyAsync(
+                () -> readOnlyTransaction.execute(status -> query.get()),
+                overviewExecutor
+        );
+    }
+
+    private EmployeeData loadEmployeeData(long tenantId, boolean includeEmployees) {
+        List<Employee> records = employeeRepository.findActiveByTenantId(tenantId);
+        Map<Integer, String> names = records.stream()
+                .collect(Collectors.toMap(
+                        Employee::getId,
+                        employee -> nullToEmpty(employee.getName()),
+                        (left, right) -> left
+                ));
+        List<PeopleLogisticsEmployeeResponse> employees = includeEmployees
+                ? records.stream()
+                    .map(employee -> new PeopleLogisticsEmployeeResponse(
+                            employee.getId(),
+                            nullToEmpty(employee.getName()),
+                            nullToEmpty(employee.getStatus())))
+                    .toList()
+                : List.of();
+        return new EmployeeData(employees, names);
+    }
+
+    private List<TripSnapshot> loadTrips(long tenantId) {
         Map<Integer, Vehicle> vehiclesById = vehicleRepository.findActiveByTenantId(tenantId).stream()
                 .collect(Collectors.toMap(Vehicle::getId, Function.identity(), (left, right) -> left));
 
         return tripRepository.findAllByTenantIdOrderByDateDesc(tenantId).stream()
-                .map(trip -> toTripResponse(trip, employeesById, vehiclesById))
+                .map(trip -> {
+                    Vehicle vehicle = vehiclesById.get(trip.getVehicleId());
+                    return new TripSnapshot(
+                            trip.getTripId(),
+                            trip.getDate(),
+                            trip.getVehicleId(),
+                            vehicle == null ? "" : nullToEmpty(vehicle.getVehNumber()),
+                            trip.getDriverId(),
+                            nullToEmpty(trip.getRoute()),
+                            trip.getStatus() == null ? "Assigned" : trip.getStatus()
+                    );
+                })
                 .toList();
     }
 
@@ -131,25 +204,6 @@ public class PeopleLogisticsOverviewService {
                 .filter(party -> party.due().signum() > 0)
                 .sorted((left, right) -> right.due().compareTo(left.due()))
                 .toList();
-    }
-
-    private PeopleLogisticsTripResponse toTripResponse(
-            Trip trip,
-            Map<Integer, Employee> employeesById,
-            Map<Integer, Vehicle> vehiclesById
-    ) {
-        Employee driver = employeesById.get(trip.getDriverId());
-        Vehicle vehicle = vehiclesById.get(trip.getVehicleId());
-        return new PeopleLogisticsTripResponse(
-                trip.getTripId(),
-                trip.getDate(),
-                trip.getVehicleId(),
-                vehicle == null ? "" : nullToEmpty(vehicle.getVehNumber()),
-                trip.getDriverId(),
-                driver == null ? "" : nullToEmpty(driver.getName()),
-                nullToEmpty(trip.getRoute()),
-                trip.getStatus() == null ? "Assigned" : trip.getStatus()
-        );
     }
 
     private PeopleLogisticsPartyDueResponse toPartyDueResponse(
@@ -184,5 +238,22 @@ public class PeopleLogisticsOverviewService {
 
     private String nullToEmpty(String value) {
         return value == null ? "" : value;
+    }
+
+    private record EmployeeData(
+            List<PeopleLogisticsEmployeeResponse> employees,
+            Map<Integer, String> employeeNames
+    ) {
+    }
+
+    private record TripSnapshot(
+            Integer id,
+            java.time.LocalDate date,
+            Integer vehicleId,
+            String vehicleName,
+            Integer driverId,
+            String route,
+            String status
+    ) {
     }
 }
