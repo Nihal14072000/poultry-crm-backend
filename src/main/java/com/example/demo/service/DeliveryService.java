@@ -2,17 +2,7 @@ package com.example.demo.service;
 
 import com.example.demo.dto.DeliveryRetrieveResponse;
 import com.example.demo.dto.VendorDeliveryRetrieveResponse;
-import com.example.demo.entity.ActiveRecord;
-import com.example.demo.entity.CreatedRecord;
-import com.example.demo.entity.Delivery;
-import com.example.demo.entity.DeliveryPartyRelation;
-import com.example.demo.entity.Expenses;
-import com.example.demo.entity.Mortality;
-import com.example.demo.entity.Payment;
-import com.example.demo.entity.SellingParty;
-import com.example.demo.entity.SupplierPickup;
-import com.example.demo.entity.Trip;
-import com.example.demo.entity.VendorDelivery;
+import com.example.demo.entity.*;
 import com.example.demo.repository.DeliveryRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -197,14 +187,14 @@ public class DeliveryService extends CrudService<Delivery> {
     private DeliveryRetrieveResponse toResponse(Delivery delivery) {
         List<VendorDeliveryRetrieveResponse> vendorDeliveries = new ArrayList<>(
                 deliveryPartyRelationService.findActiveByDeliveryId(delivery.getId()).stream()
-                        .map(this::toVendorDeliveryResponse)
+                        .map(relation -> toVendorDeliveryResponse(relation, delivery.getTripId()))
                         .toList()
         );
 
         if (delivery.getVendorDelieveryId() != null
                 && vendorDeliveries.stream().noneMatch(vd -> delivery.getVendorDelieveryId().equals(vd.getId()))) {
             vendorDeliveryService.findById(delivery.getVendorDelieveryId())
-                    .ifPresent(vd -> vendorDeliveries.add(toVendorDeliveryResponse(vd, null)));
+                    .ifPresent(vd -> vendorDeliveries.add(toVendorDeliveryResponse(vd, null, delivery.getTripId())));
         }
 
         Trip trip = delivery.getTripId() == null
@@ -245,22 +235,33 @@ public class DeliveryService extends CrudService<Delivery> {
                 .build();
     }
 
-    private VendorDeliveryRetrieveResponse toVendorDeliveryResponse(DeliveryPartyRelation relation) {
+    private VendorDeliveryRetrieveResponse toVendorDeliveryResponse(DeliveryPartyRelation relation, Integer tripId) {
         VendorDelivery vendorDelivery = vendorDeliveryService.findById(relation.getPartyId())
                 .orElseThrow(() -> new IllegalStateException(
                         "Vendor delivery not found for delivery-party relation " + relation.getId()));
-        return toVendorDeliveryResponse(vendorDelivery, relation.getId());
+        return toVendorDeliveryResponse(vendorDelivery, relation.getId(), tripId);
     }
 
-    private VendorDeliveryRetrieveResponse toVendorDeliveryResponse(VendorDelivery vendorDelivery, Integer relationId) {
+    private VendorDeliveryRetrieveResponse toVendorDeliveryResponse(VendorDelivery vendorDelivery, Integer relationId, Integer tripId) {
+        List<Order> actualOrders = List.of();
+        if (vendorDelivery.getSellingPartyId() != null) {
+            actualOrders = tripId != null
+                    ? partyOrderRelationService.findActiveOrders(
+                            tripId, vendorDelivery.getSellingPartyId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE)
+                    : partyOrderRelationService.findActiveOrders(
+                            vendorDelivery.getSellingPartyId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
+        }
+        if (actualOrders.isEmpty()) {
+            actualOrders = partyOrderRelationService.findActiveOrders(
+                    vendorDelivery.getId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
+        }
         return VendorDeliveryRetrieveResponse.builder()
                 .relationId(relationId)
                 .id(vendorDelivery.getId())
                 .sellingParty(vendorDelivery.getSellingPartyId() == null
                         ? null
                         : sellingPartyService.findById(vendorDelivery.getSellingPartyId()).orElse(null))
-                .actualOrders(partyOrderRelationService.findActiveOrders(
-                        vendorDelivery.getId(), PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE))
+                .actualOrders(actualOrders)
                 .note(vendorDelivery.getNote())
                 .isActive(vendorDelivery.getIsActive())
                 .isDeleted(vendorDelivery.getIsDeleted())

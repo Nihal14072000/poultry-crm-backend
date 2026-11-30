@@ -74,4 +74,28 @@ public interface PaymentRepository extends JpaRepository<Payment, Integer> {
             @Param("q") String q,
             Pageable pageable
     );
+
+    @Query("""
+            select p.buyingPartyId, coalesce(sum(p.amount), 0)
+            from Payment p
+            where p.tenantId = :tenantId
+              and p.buyingPartyId is not null
+              and p.status = 'COMPLETED'
+              and p.isActive = true
+              and p.isDeleted = false
+            group by p.buyingPartyId
+            """)
+    List<Object[]> sumCompletedPaymentsByBuyingParty(@Param("tenantId") Long tenantId);
+
+    @Query("""
+            select p.sellingPartyId, coalesce(sum(p.amount), 0)
+            from Payment p
+            where p.tenantId = :tenantId
+              and p.sellingPartyId is not null
+              and p.status = 'COMPLETED'
+              and p.isActive = true
+              and p.isDeleted = false
+            group by p.sellingPartyId
+            """)
+    List<Object[]> sumCompletedPaymentsBySellingParty(@Param("tenantId") Long tenantId);
 }

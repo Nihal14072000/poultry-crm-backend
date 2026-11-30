@@ -19,6 +19,9 @@ public interface EmployeeRepository extends JpaRepository<Employee, Integer> {
 
     void deleteByIdAndType(Integer id, String type);
 
+    @Query("select e from Employee e where e.tenantId = :tenantId and e.isActive = true and e.isDeleted = false")
+    List<Employee> findActiveByTenantId(@Param("tenantId") Long tenantId);
+
     @Query("select distinct e from Employee e, Trip t where t.vehicleId = :vehicleId "
             + "and t.driverId = e.id and e.type = :type and e.isActive = true "
             + "and e.isDeleted = false and e.tenantId = :tenantId and t.tenantId = :tenantId "
