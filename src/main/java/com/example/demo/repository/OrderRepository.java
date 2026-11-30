@@ -161,6 +161,16 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
               and relation.isActive = true
               and relation.isDeleted = false
               and relation.orderId = orderRecord.id
+              and relation.relationId = (
+                  select min(duplicateRelation.relationId)
+                  from PartyOrderRelation duplicateRelation
+                  where duplicateRelation.tenantId = :tenantId
+                    and duplicateRelation.partyId = relation.partyId
+                    and duplicateRelation.orderId = relation.orderId
+                    and duplicateRelation.partyType = :partyType
+                    and duplicateRelation.isActive = true
+                    and duplicateRelation.isDeleted = false
+              )
               and orderRecord.tenantId = :tenantId
               and orderRecord.isActive = true
               and orderRecord.isDeleted = false
