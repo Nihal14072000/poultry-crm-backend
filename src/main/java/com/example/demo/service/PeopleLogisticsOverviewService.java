@@ -1,5 +1,6 @@
 package com.example.demo.service;
 
+import com.example.demo.dto.PeopleLogisticsEmployeeResponse;
 import com.example.demo.dto.PeopleLogisticsOverviewResponse;
 import com.example.demo.dto.PeopleLogisticsPartyDueResponse;
 import com.example.demo.dto.PeopleLogisticsTripResponse;
@@ -66,15 +67,18 @@ public class PeopleLogisticsOverviewService {
     ) {
         long tenantId = TenantContext.requireTenantId();
 
-        List<Employee> employees = includeEmployees
+        List<Employee> employeeRecords = includeEmployees || includeTrips
                 ? employeeRepository.findActiveByTenantId(tenantId)
                 : List.of();
-        long activeEmployeeCount = employees.stream()
-                .filter(employee -> "active".equalsIgnoreCase(employee.getStatus()))
-                .count();
+        List<PeopleLogisticsEmployeeResponse> employees = includeEmployees
+                ? employeeRecords.stream()
+                    .map(employee -> new PeopleLogisticsEmployeeResponse(
+                            employee.getId(), nullToEmpty(employee.getName()), nullToEmpty(employee.getStatus())))
+                    .toList()
+                : List.of();
 
         List<PeopleLogisticsTripResponse> tripResponses = includeTrips
-                ? loadTrips(tenantId)
+                ? loadTrips(tenantId, employeeRecords)
                 : List.of();
 
         List<PeopleLogisticsPartyDueResponse> sellingDues = includeSellingParties
@@ -85,17 +89,10 @@ public class PeopleLogisticsOverviewService {
                 ? loadBuyingPartyDues(tenantId)
                 : List.of();
 
-        return new PeopleLogisticsOverviewResponse(
-                employees.size(),
-                activeEmployeeCount,
-                tripResponses,
-                sellingDues,
-                buyingDues
-        );
+        return new PeopleLogisticsOverviewResponse(employees, tripResponses, sellingDues, buyingDues);
     }
 
-    private List<PeopleLogisticsTripResponse> loadTrips(long tenantId) {
-        List<Employee> employees = employeeRepository.findActiveByTenantId(tenantId);
+    private List<PeopleLogisticsTripResponse> loadTrips(long tenantId, List<Employee> employees) {
         Map<Integer, Employee> employeesById = employees.stream()
                 .collect(Collectors.toMap(Employee::getId, Function.identity(), (left, right) -> left));
         Map<Integer, Vehicle> vehiclesById = vehicleRepository.findActiveByTenantId(tenantId).stream()
