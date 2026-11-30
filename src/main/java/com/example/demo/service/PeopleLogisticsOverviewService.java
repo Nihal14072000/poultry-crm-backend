@@ -3,9 +3,7 @@ package com.example.demo.service;
 import com.example.demo.dto.PeopleLogisticsOverviewResponse;
 import com.example.demo.dto.PeopleLogisticsPartyDueResponse;
 import com.example.demo.dto.PeopleLogisticsTripResponse;
-import com.example.demo.entity.BuyingParty;
 import com.example.demo.entity.Employee;
-import com.example.demo.entity.SellingParty;
 import com.example.demo.entity.Trip;
 import com.example.demo.entity.Vehicle;
 import com.example.demo.repository.BuyingPartyRepository;
@@ -24,7 +22,6 @@ import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
-import java.util.Objects;
 import java.util.function.Function;
 import java.util.stream.Collectors;
 
@@ -61,50 +58,32 @@ public class PeopleLogisticsOverviewService {
     }
 
     @Transactional(readOnly = true)
-    public PeopleLogisticsOverviewResponse getOverview() {
+    public PeopleLogisticsOverviewResponse getOverview(
+            boolean includeEmployees,
+            boolean includeTrips,
+            boolean includeSellingParties,
+            boolean includeBuyingParties
+    ) {
         long tenantId = TenantContext.requireTenantId();
 
-        List<Employee> employees = employeeRepository.findActiveByTenantId(tenantId);
-        List<Trip> trips = tripRepository.findAllByTenantIdOrderByDateDesc(tenantId);
-        Map<Integer, Employee> employeesById = employees.stream()
-                .collect(Collectors.toMap(Employee::getId, Function.identity(), (left, right) -> left));
-        Map<Integer, Vehicle> vehiclesById = vehicleRepository.findActiveByTenantId(tenantId).stream()
-                .collect(Collectors.toMap(Vehicle::getId, Function.identity(), (left, right) -> left));
-
-        List<PeopleLogisticsTripResponse> tripResponses = trips.stream()
-                .map(trip -> toTripResponse(trip, employeesById, vehiclesById))
-                .toList();
-
-        Map<Integer, BigDecimal> buyingOrderTotals = groupedTotals(
-                orderRepository.sumActiveOrderTotalsByPartyType(tenantId, BUYING_PARTY_ORDER_TYPE));
-        Map<Integer, BigDecimal> sellingOrderTotals = groupedTotals(
-                orderRepository.sumActiveOrderTotalsByPartyType(tenantId, SELLING_PARTY_ORDER_TYPE));
-        Map<Integer, BigDecimal> buyingPaymentTotals = groupedTotals(
-                paymentRepository.sumCompletedPaymentsByBuyingParty(tenantId));
-        Map<Integer, BigDecimal> sellingPaymentTotals = groupedTotals(
-                paymentRepository.sumCompletedPaymentsBySellingParty(tenantId));
-
-        List<PeopleLogisticsPartyDueResponse> buyingDues = buyingPartyRepository
-                .findActiveByTenantId(tenantId).stream()
-                .map(party -> toPartyDueResponse(
-                        party.getId(), party.getName(), party.getContact(), party.getLocation(),
-                        party.getOutstanding(), buyingOrderTotals, buyingPaymentTotals))
-                .filter(party -> party.due().signum() > 0)
-                .sorted((left, right) -> right.due().compareTo(left.due()))
-                .toList();
-
-        List<PeopleLogisticsPartyDueResponse> sellingDues = sellingPartyRepository
-                .findActiveByTenantId(tenantId).stream()
-                .map(party -> toPartyDueResponse(
-                        party.getId(), party.getName(), party.getContact(), party.getLocation(),
-                        party.getOutstanding(), sellingOrderTotals, sellingPaymentTotals))
-                .filter(party -> party.due().signum() > 0)
-                .sorted((left, right) -> right.due().compareTo(left.due()))
-                .toList();
-
+        List<Employee> employees = includeEmployees
+                ? employeeRepository.findActiveByTenantId(tenantId)
+                : List.of();
         long activeEmployeeCount = employees.stream()
                 .filter(employee -> "active".equalsIgnoreCase(employee.getStatus()))
                 .count();
+
+        List<PeopleLogisticsTripResponse> tripResponses = includeTrips
+                ? loadTrips(tenantId)
+                : List.of();
+
+        List<PeopleLogisticsPartyDueResponse> sellingDues = includeSellingParties
+                ? loadSellingPartyDues(tenantId)
+                : List.of();
+
+        List<PeopleLogisticsPartyDueResponse> buyingDues = includeBuyingParties
+                ? loadBuyingPartyDues(tenantId)
+                : List.of();
 
         return new PeopleLogisticsOverviewResponse(
                 employees.size(),
@@ -113,6 +92,48 @@ public class PeopleLogisticsOverviewService {
                 sellingDues,
                 buyingDues
         );
+    }
+
+    private List<PeopleLogisticsTripResponse> loadTrips(long tenantId) {
+        List<Employee> employees = employeeRepository.findActiveByTenantId(tenantId);
+        Map<Integer, Employee> employeesById = employees.stream()
+                .collect(Collectors.toMap(Employee::getId, Function.identity(), (left, right) -> left));
+        Map<Integer, Vehicle> vehiclesById = vehicleRepository.findActiveByTenantId(tenantId).stream()
+                .collect(Collectors.toMap(Vehicle::getId, Function.identity(), (left, right) -> left));
+
+        return tripRepository.findAllByTenantIdOrderByDateDesc(tenantId).stream()
+                .map(trip -> toTripResponse(trip, employeesById, vehiclesById))
+                .toList();
+    }
+
+    private List<PeopleLogisticsPartyDueResponse> loadBuyingPartyDues(long tenantId) {
+        Map<Integer, BigDecimal> orderTotals = groupedTotals(
+                orderRepository.sumActiveOrderTotalsByPartyType(tenantId, BUYING_PARTY_ORDER_TYPE));
+        Map<Integer, BigDecimal> paymentTotals = groupedTotals(
+                paymentRepository.sumCompletedPaymentsByBuyingParty(tenantId));
+
+        return buyingPartyRepository.findActiveByTenantId(tenantId).stream()
+                .map(party -> toPartyDueResponse(
+                        party.getId(), party.getName(), party.getContact(), party.getLocation(),
+                        party.getOutstanding(), orderTotals, paymentTotals))
+                .filter(party -> party.due().signum() > 0)
+                .sorted((left, right) -> right.due().compareTo(left.due()))
+                .toList();
+    }
+
+    private List<PeopleLogisticsPartyDueResponse> loadSellingPartyDues(long tenantId) {
+        Map<Integer, BigDecimal> orderTotals = groupedTotals(
+                orderRepository.sumActiveOrderTotalsByPartyType(tenantId, SELLING_PARTY_ORDER_TYPE));
+        Map<Integer, BigDecimal> paymentTotals = groupedTotals(
+                paymentRepository.sumCompletedPaymentsBySellingParty(tenantId));
+
+        return sellingPartyRepository.findActiveByTenantId(tenantId).stream()
+                .map(party -> toPartyDueResponse(
+                        party.getId(), party.getName(), party.getContact(), party.getLocation(),
+                        party.getOutstanding(), orderTotals, paymentTotals))
+                .filter(party -> party.due().signum() > 0)
+                .sorted((left, right) -> right.due().compareTo(left.due()))
+                .toList();
     }
 
     private PeopleLogisticsTripResponse toTripResponse(
