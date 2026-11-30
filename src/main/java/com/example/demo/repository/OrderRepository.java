@@ -152,4 +152,32 @@ public interface OrderRepository extends JpaRepository<Order, Integer> {
             @Param("partyId") Integer partyId,
             @Param("partyType") String partyType
     );
+
+    @Query("""
+            select relation.partyId, coalesce(sum(coalesce(orderRecord.weight, 0) * coalesce(orderRecord.rate, 0)), 0)
+            from PartyOrderRelation relation, Order orderRecord
+            where relation.tenantId = :tenantId
+              and relation.partyType = :partyType
+              and relation.isActive = true
+              and relation.isDeleted = false
+              and relation.orderId = orderRecord.id
+              and relation.relationId = (
+                  select min(duplicateRelation.relationId)
+                  from PartyOrderRelation duplicateRelation
+                  where duplicateRelation.tenantId = :tenantId
+                    and duplicateRelation.partyId = relation.partyId
+                    and duplicateRelation.orderId = relation.orderId
+                    and duplicateRelation.partyType = :partyType
+                    and duplicateRelation.isActive = true
+                    and duplicateRelation.isDeleted = false
+              )
+              and orderRecord.tenantId = :tenantId
+              and orderRecord.isActive = true
+              and orderRecord.isDeleted = false
+            group by relation.partyId
+            """)
+    List<Object[]> sumActiveOrderTotalsByPartyType(
+            @Param("tenantId") Long tenantId,
+            @Param("partyType") String partyType
+    );
 }
