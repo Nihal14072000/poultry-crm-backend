@@ -4,7 +4,6 @@ import com.example.demo.dto.PeopleLogisticsOverviewResponse;
 import com.example.demo.dto.RecentTripsPageResponse;
 import com.example.demo.service.PeopleLogisticsOverviewService;
 import org.springframework.web.bind.annotation.GetMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
