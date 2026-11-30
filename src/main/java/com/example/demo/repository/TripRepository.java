@@ -13,7 +13,7 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
     @Query("""
             select t from Trip t
             where t.tenantId = :tenantId
-            order by t.date desc, t.tripId desc
+            order by case when t.date is null then 1 else 0 end, t.date desc, t.tripId desc
             """)
     List<Trip> findAllByTenantIdOrderByDateDesc(@Param("tenantId") Long tenantId);
 
