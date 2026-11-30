@@ -17,12 +17,17 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.TransactionStatus;
 
 import java.math.BigDecimal;
 import java.util.Collections;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -35,15 +40,19 @@ class PeopleLogisticsOverviewServiceTest {
     @Mock private SellingPartyRepository sellingPartyRepository;
     @Mock private OrderRepository orderRepository;
     @Mock private PaymentRepository paymentRepository;
+    @Mock private PlatformTransactionManager transactionManager;
 
     private PeopleLogisticsOverviewService service;
 
     @BeforeEach
     void setUp() {
         TenantContext.setTenantId(1L);
+        when(transactionManager.getTransaction(any(TransactionDefinition.class)))
+                .thenReturn(mock(TransactionStatus.class));
         service = new PeopleLogisticsOverviewService(
                 employeeRepository, tripRepository, vehicleRepository,
-                buyingPartyRepository, sellingPartyRepository, orderRepository, paymentRepository);
+                buyingPartyRepository, sellingPartyRepository, orderRepository, paymentRepository,
+                Runnable::run, transactionManager);
     }
 
     @AfterEach
