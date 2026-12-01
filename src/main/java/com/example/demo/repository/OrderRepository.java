@@ -12,8 +12,11 @@ import java.util.List;
 
 public interface OrderRepository extends JpaRepository<Order, Integer> {
     @Modifying
-    @Query("delete from Order o where o.tripId = :tripId")
-    void deleteByTripId(@Param("tripId") Integer tripId);
+    @Query("delete from Order o where o.tripId = :tripId and o.tenantId = :tenantId")
+    void deleteByTripIdAndTenantId(
+            @Param("tripId") Integer tripId,
+            @Param("tenantId") Long tenantId
+    );
 
     @Query("""
             select coalesce(sum(coalesce(o.weight, 0) * coalesce(o.rate, 0)), 0)
