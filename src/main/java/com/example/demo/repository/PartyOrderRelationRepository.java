@@ -2,6 +2,7 @@ package com.example.demo.repository;
 
 import com.example.demo.entity.PartyOrderRelation;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -9,6 +10,33 @@ import java.util.List;
 import java.util.Collection;
 
 public interface PartyOrderRelationRepository extends JpaRepository<PartyOrderRelation, Integer> {
+    @Modifying
+    @Query("""
+            delete from PartyOrderRelation relation
+            where relation.tenantId = :tenantId
+              and relation.orderId = :orderId
+            """)
+    void deleteByOrderIdAndTenantId(
+            @Param("orderId") Integer orderId,
+            @Param("tenantId") Long tenantId
+    );
+
+    @Modifying
+    @Query("""
+            delete from PartyOrderRelation relation
+            where relation.tenantId = :tenantId
+              and relation.orderId in (
+                  select orderRecord.id
+                  from Order orderRecord
+                  where orderRecord.tenantId = :tenantId
+                    and orderRecord.tripId = :tripId
+              )
+            """)
+    void deleteByTripIdAndTenantId(
+            @Param("tripId") Integer tripId,
+            @Param("tenantId") Long tenantId
+    );
+
     @Query("""
             select relation
             from PartyOrderRelation relation
