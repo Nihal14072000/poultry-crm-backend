@@ -16,6 +16,7 @@ import com.example.demo.repository.TripRepository;
 import com.example.demo.repository.VehicleRepository;
 import com.example.demo.security.TenantContext;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -36,6 +37,7 @@ import java.util.stream.Collectors;
 public class PeopleLogisticsOverviewService {
     private static final String BUYING_PARTY_ORDER_TYPE = "SUPPLIER_PICKUP";
     private static final String SELLING_PARTY_ORDER_TYPE = "VENDOR_DELIVERY";
+    private static final int RECENT_TRIP_LIMIT = 5;
     private static final BigDecimal ZERO = BigDecimal.ZERO;
 
     private final EmployeeRepository employeeRepository;
@@ -160,7 +162,7 @@ public class PeopleLogisticsOverviewService {
         Map<Integer, Vehicle> vehiclesById = vehicleRepository.findActiveByTenantId(tenantId).stream()
                 .collect(Collectors.toMap(Vehicle::getId, Function.identity(), (left, right) -> left));
 
-        return tripRepository.findAllByTenantIdOrderByDateDesc(tenantId).stream()
+        return tripRepository.findAllByTenantIdOrderByDateDesc(tenantId, PageRequest.of(0, RECENT_TRIP_LIMIT)).stream()
                 .map(trip -> {
                     Vehicle vehicle = vehiclesById.get(trip.getVehicleId());
                     return new TripSnapshot(
