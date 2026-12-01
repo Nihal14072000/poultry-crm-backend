@@ -15,59 +15,72 @@ import java.util.stream.Collectors;
 
 @Component
 public class PdfReportRenderer {
-    private static final Font TITLE = new Font(Font.HELVETICA, 19, Font.BOLD, new Color(31, 55, 80));
-    private static final Font SECTION = new Font(Font.HELVETICA, 11, Font.BOLD, new Color(31, 55, 80));
-    private static final Font BODY = new Font(Font.HELVETICA, 8, Font.NORMAL, Color.DARK_GRAY);
+    private static final Color BORDER = new Color(211, 216, 212);
+    private static final Color META_LABEL_BG = new Color(239, 241, 240);
+    private static final Color SAGE_BG = new Color(213, 232, 212);
+    private static final Color FOREST_GREEN = new Color(29, 77, 43);
+
+    private static final Font TITLE = new Font(Font.HELVETICA, 20, Font.BOLD, new Color(17, 34, 54));
+    private static final Font SECTION = new Font(Font.HELVETICA, 12, Font.NORMAL, new Color(92, 104, 96));
+    private static final Font LABEL = new Font(Font.HELVETICA, 8, Font.BOLD, new Color(34, 48, 38));
+    private static final Font BODY = new Font(Font.HELVETICA, 8, Font.NORMAL, new Color(48, 56, 51));
     private static final Font HEADER = new Font(Font.HELVETICA, 8, Font.BOLD, Color.WHITE);
     private static final DateTimeFormatter DATE = DateTimeFormatter.ofPattern("dd MMM yyyy");
 
     public byte[] render(ReportJob job, ReportData data) {
         try (ByteArrayOutputStream output = new ByteArrayOutputStream()) {
-            Document document = new Document(PageSize.A4.rotate(), 32, 32, 30, 34);
+            Document document = new Document(PageSize.A4.rotate(), 32, 32, 28, 34);
             PdfWriter writer = PdfWriter.getInstance(document, output);
             writer.setPageEvent(new Footer());
             document.open();
 
-            Paragraph brand = new Paragraph("POULTRY CRM", SECTION);
-            brand.setSpacingAfter(5);
-            document.add(brand);
             Paragraph title = new Paragraph(data.title(), TITLE);
-            title.setSpacingAfter(5);
+            title.setSpacingAfter(12);
             document.add(title);
 
             String period = job.reportType().equals("OUTSTANDING")
                     ? "Outstanding as of " + job.toDate().format(DATE)
                     : job.reportType().equals("TRIP_SUMMARY")
-                        ? "Trip ID: " + job.filters().get("tripId") + "     |     Trip date: " + job.fromDate().format(DATE)
+                        ? "Trip ID: " + job.filters().get("tripId") + " | " + job.fromDate().format(DATE)
                         : job.fromDate().format(DATE) + " - " + job.toDate().format(DATE);
-            Paragraph metadata = new Paragraph("Reporting period: " + period
-                    + "     |     Generated: " + LocalDate.now().format(DATE), BODY);
-            metadata.setSpacingAfter(14);
-            document.add(metadata);
+
+            PdfPTable metaGrid = new PdfPTable(4);
+            metaGrid.setWidthPercentage(100);
+            metaGrid.setWidths(new float[]{1.2f, 2.0f, 1.2f, 2.0f});
+            addKeyValueRow(metaGrid, "Organization", "Poultry CRM", META_LABEL_BG);
+            addKeyValueRow(metaGrid, "Report Type", data.title(), META_LABEL_BG);
+            addKeyValueRow(metaGrid, "Reporting Period", period, META_LABEL_BG);
+            addKeyValueRow(metaGrid, "Generated Date", LocalDate.now().format(DATE), META_LABEL_BG);
+            metaGrid.setSpacingAfter(14);
+            document.add(metaGrid);
+
+            Paragraph overviewHeading = new Paragraph("Report Overview", SECTION);
+            overviewHeading.setSpacingAfter(5);
+            document.add(overviewHeading);
 
             boolean tripSummary = job.reportType().equals("TRIP_SUMMARY");
-            PdfPTable summary = new PdfPTable(tripSummary ? 5 : 3);
+            PdfPTable summary = new PdfPTable(2);
             summary.setWidthPercentage(100);
-            summary.setWidths(tripSummary ? new float[]{1, 1, 1, 1, 1} : new float[]{1, 1, 1});
+            summary.setWidths(new float[]{1.4f, 3.6f});
             if (tripSummary) {
-                addMetric(summary, "TOTAL SALES", "INR " + money(data.summaryTotals().get("SALES")));
-                addMetric(summary, "TOTAL PURCHASE", "INR " + money(data.summaryTotals().get("PURCHASE")));
-                addMetric(summary, "TOTAL EXPENSE", "INR " + money(data.summaryTotals().get("EXPENSE")));
-                addMetric(summary, "ESTIMATED TRIP MARGIN", "INR " + money(data.summaryTotals().get("PROFIT")));
-                addMetric(summary, "MORTALITY (BIRDS)", quantity(data.summaryTotals().get("MORTALITY")));
+                addKeyValueRow(summary, "Total Sales", "INR " + money(data.summaryTotals().get("SALES")), SAGE_BG);
+                addKeyValueRow(summary, "Total Purchase", "INR " + money(data.summaryTotals().get("PURCHASE")), SAGE_BG);
+                addKeyValueRow(summary, "Total Expense", "INR " + money(data.summaryTotals().get("EXPENSE")), SAGE_BG);
+                addKeyValueRow(summary, "Estimated Trip Margin", "INR " + money(data.summaryTotals().get("PROFIT")), SAGE_BG);
+                addKeyValueRow(summary, "Mortality (Birds)", quantity(data.summaryTotals().get("MORTALITY")), SAGE_BG);
             } else {
-                addMetric(summary, "RECORDS", String.valueOf(data.recordCount()));
-                addMetric(summary, "TOTAL AMOUNT", "INR " + money(data.totalAmount()));
-                addMetric(summary, "TOTAL QUANTITY", money(data.totalQuantity()));
+                addKeyValueRow(summary, "Total Records", String.valueOf(data.recordCount()), SAGE_BG);
+                addKeyValueRow(summary, "Total Amount", "INR " + money(data.totalAmount()), SAGE_BG);
+                addKeyValueRow(summary, "Total Quantity", quantity(data.totalQuantity()), SAGE_BG);
             }
-            summary.setSpacingAfter(16);
+            summary.setSpacingAfter(14);
             document.add(summary);
 
             if (tripSummary) {
                 addTripSections(document, data.rows());
             } else {
                 Paragraph detailHeading = new Paragraph("Detailed Records", SECTION);
-                detailHeading.setSpacingAfter(7);
+                detailHeading.setSpacingAfter(5);
                 document.add(detailHeading);
                 addTable(document, data.columns(), data.rows());
             }
@@ -114,13 +127,15 @@ public class PdfReportRenderer {
         table.setSplitRows(true);
         for (String column : columns) {
             PdfPCell cell = new PdfPCell(new Phrase(label(column), HEADER));
-            cell.setBackgroundColor(new Color(42, 70, 98));
+            cell.setBackgroundColor(FOREST_GREEN);
+            cell.setBorderColor(BORDER);
             cell.setPadding(6);
             table.addCell(cell);
         }
         for (Map<String, Object> row : rows) {
             for (String column : columns) {
                 PdfPCell cell = new PdfPCell(new Phrase(format(row.get(column)), BODY));
+                cell.setBorderColor(BORDER);
                 cell.setPadding(5);
                 table.addCell(cell);
             }
@@ -128,19 +143,25 @@ public class PdfReportRenderer {
         if (rows.isEmpty()) {
             PdfPCell empty = new PdfPCell(new Phrase("No records found.", BODY));
             empty.setColspan(columnCount);
+            empty.setBorderColor(BORDER);
             empty.setPadding(10);
             table.addCell(empty);
         }
         document.add(table);
     }
 
-    private void addMetric(PdfPTable table, String label, String value) {
-        PdfPCell cell = new PdfPCell();
-        cell.setPadding(9);
-        cell.setBorderColor(new Color(220, 226, 232));
-        cell.addElement(new Paragraph(label, BODY));
-        cell.addElement(new Paragraph(value, SECTION));
-        table.addCell(cell);
+    private void addKeyValueRow(PdfPTable table, String key, String value, Color labelBackground) {
+        PdfPCell keyCell = new PdfPCell(new Phrase(key, LABEL));
+        keyCell.setBackgroundColor(labelBackground);
+        keyCell.setBorderColor(BORDER);
+        keyCell.setPadding(6);
+        table.addCell(keyCell);
+
+        PdfPCell valueCell = new PdfPCell(new Phrase(value == null || value.isBlank() ? "-" : value, BODY));
+        valueCell.setBackgroundColor(Color.WHITE);
+        valueCell.setBorderColor(BORDER);
+        valueCell.setPadding(6);
+        table.addCell(valueCell);
     }
 
     private String label(String value) {
