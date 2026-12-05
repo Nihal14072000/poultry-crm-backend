@@ -97,9 +97,9 @@ class PeopleLogisticsOverviewServiceTest {
         var response = service.getOverview(true, false, true, true);
 
         assertEquals(1, response.employees().size());
-        assertEquals("Ravi", response.employees().getFirst().name());
-        assertEquals(new BigDecimal("450.00"), response.sellingPartiesWithDues().getFirst().due());
-        assertEquals(new BigDecimal("301.00"), response.buyingPartiesToClear().getFirst().due());
+        assertEquals("Ravi", response.employees().get(0).name());
+        assertEquals(new BigDecimal("450.00"), response.sellingPartiesWithDues().get(0).due());
+        assertEquals(new BigDecimal("301.00"), response.buyingPartiesToClear().get(0).due());
 
         verify(orderRepository).sumActiveOrderTotalsByPartyType(1L, "SUPPLIER_PICKUP");
         verify(orderRepository).sumActiveOrderTotalsByPartyType(1L, "VENDOR_DELIVERY");

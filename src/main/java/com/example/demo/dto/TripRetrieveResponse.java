@@ -16,6 +16,7 @@ import java.util.List;
 @Builder
 public class TripRetrieveResponse {
     private Integer tripId;
+    private String tripNumber;
     private Vehicle vehicle;
     private Employee driver;
     private Employee supervisor;

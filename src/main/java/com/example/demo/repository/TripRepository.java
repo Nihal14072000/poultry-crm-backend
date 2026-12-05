@@ -29,4 +29,11 @@ public interface TripRepository extends JpaRepository<Trip, Integer> {
             @Param("supervisorId") Integer supervisorId,
             Pageable pageable
     );
+    @Query(value = """
+            select coalesce(max(cast(substring(trip_number from '([0-9]+)$') as integer)), 0)
+            from demo.trip
+            where tenant_id = :tenantId
+              and trip_number ~ '[0-9]+$'
+            """, nativeQuery = true)
+    int findMaxTripNumberSequence(@Param("tenantId") Long tenantId);
 }

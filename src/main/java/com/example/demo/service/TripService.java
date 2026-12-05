@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Trip;
+import com.example.demo.entity.TripSequence;
 import com.example.demo.entity.BuyingParty;
 import com.example.demo.entity.Employee;
 import com.example.demo.entity.Order;
@@ -13,6 +14,7 @@ import com.example.demo.dto.SellingPartydto;
 import com.example.demo.dto.TripRetrieveResponse;
 import com.example.demo.dto.TripVehicleDriversResponse;
 import com.example.demo.repository.TripRepository;
+import com.example.demo.repository.TripSequenceRepository;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -27,6 +29,7 @@ public class TripService extends CrudService<Trip> {
     private static final String SELLING_PARTY_TYPE = "S";
 
     private final TripRepository tripRepository;
+    private final TripSequenceRepository tripSequenceRepository;
     private final VehicleService vehicleService;
     private final DriverService driverService;
     private final SupervisorService supervisorService;
@@ -40,6 +43,7 @@ public class TripService extends CrudService<Trip> {
 
     public TripService(
             TripRepository repository,
+            TripSequenceRepository tripSequenceRepository,
             VehicleService vehicleService,
             DriverService driverService,
             SupervisorService supervisorService,
@@ -53,6 +57,7 @@ public class TripService extends CrudService<Trip> {
     ) {
         super(repository, Trip::setTripId);
         this.tripRepository = repository;
+        this.tripSequenceRepository = tripSequenceRepository;
         this.vehicleService = vehicleService;
         this.driverService = driverService;
         this.supervisorService = supervisorService;
@@ -110,13 +115,44 @@ public class TripService extends CrudService<Trip> {
 
     @Transactional
     public TripRetrieveResponse createTrip(TripRetrieveResponse request) {
+        long tenantId = com.example.demo.security.TenantContext.requireTenantId();
         Trip trip = toTrip(request);
-        trip.setTenantId(com.example.demo.security.TenantContext.requireTenantId());
+        trip.setTenantId(tenantId);
+        if (trip.getTripNumber() == null || trip.getTripNumber().isBlank()) {
+            trip.setTripNumber(nextTripNumber(tenantId));
+        }
         AuditSupport.markCreated(trip);
         trip = tripRepository.save(trip);
         saveParties(trip.getTripId(), request, false);
         saveFinanceDetails(trip.getTripId(), request);
         return toResponse(trip);
+    }
+
+    @Override
+    @Transactional
+    public Trip create(Trip entity) {
+        long tenantId = com.example.demo.security.TenantContext.requireTenantId();
+        if (entity.getTripNumber() == null || entity.getTripNumber().isBlank()) {
+            entity.setTripNumber(nextTripNumber(tenantId));
+        }
+        return super.create(entity);
+    }
+
+    private String nextTripNumber(long tenantId) {
+        TripSequence sequence = tripSequenceRepository.findByTenantIdForUpdate(tenantId)
+                .orElseGet(() -> {
+                    TripSequence created = new TripSequence();
+                    created.setTenantId(tenantId);
+                    created.setStartValue(1L);
+                    created.setCurrentValue((long) tripRepository.findMaxTripNumberSequence(tenantId));
+                    return created;
+                });
+        long start = sequence.getStartValue() == null ? 1L : sequence.getStartValue();
+        long current = sequence.getCurrentValue() == null ? 0L : sequence.getCurrentValue();
+        long nextValue = Math.max(start, current + 1L);
+        sequence.setCurrentValue(nextValue);
+        tripSequenceRepository.save(sequence);
+        return String.format("TR-%04d", nextValue);
     }
 
     @Transactional
@@ -141,6 +177,11 @@ public class TripService extends CrudService<Trip> {
         existingTrip.setPickupId(changes.getPickupId());
         existingTrip.setDropId(changes.getDropId());
         existingTrip.setStatus(changes.getStatus());
+        if (changes.getTripNumber() != null && !changes.getTripNumber().isBlank()) {
+            existingTrip.setTripNumber(changes.getTripNumber().trim());
+        } else if (existingTrip.getTripNumber() == null || existingTrip.getTripNumber().isBlank()) {
+            existingTrip.setTripNumber(nextTripNumber(tenantId));
+        }
         AuditSupport.markUpdated(existingTrip, existingTrip);
         Trip savedTrip = tripRepository.save(existingTrip);
         saveParties(tripId, request, true);
@@ -163,6 +204,7 @@ public class TripService extends CrudService<Trip> {
 
     private Trip toTrip(TripRetrieveResponse request) {
         Trip trip = new Trip();
+        trip.setTripNumber(request.getTripNumber());
         if (request.getVehicle() != null) {
             trip.setVehicleId(request.getVehicle().getId());
         }
@@ -302,6 +344,7 @@ public class TripService extends CrudService<Trip> {
                 tripPartyRelationService.findActiveByTripId(trip.getTripId());
         return TripRetrieveResponse.builder()
                 .tripId(trip.getTripId())
+                .tripNumber(trip.getTripNumber())
                 .vehicle(trip.getVehicleId() == null ? null : vehicleService.findById(trip.getVehicleId()).orElse(null))
                 .driver(trip.getDriverId() == null ? null : driverService.findById(trip.getDriverId()).orElse(null))
                 .supervisor(trip.getSupervisorId() == null ? null : supervisorService.findById(trip.getSupervisorId()).orElse(null))

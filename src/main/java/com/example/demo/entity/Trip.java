@@ -21,6 +21,8 @@ public class Trip extends TenantEntity implements AuditableRecord {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     @Column(name = "trip_id")
     private Integer tripId;
+    @Column(name = "trip_number", length = 50)
+    private String tripNumber;
     @Column(name = "vehicle_id")
     private Integer vehicleId;
     @Column(name = "driver_id")

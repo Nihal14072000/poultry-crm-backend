@@ -1,0 +1,68 @@
+package com.example.demo.service;
+
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.boot.ApplicationArguments;
+import org.springframework.boot.ApplicationRunner;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Component;
+
+import javax.sql.DataSource;
+import java.sql.Connection;
+
+@Component
+public class TripNumberMigrationInitializer implements ApplicationRunner {
+    private static final Logger log = LoggerFactory.getLogger(TripNumberMigrationInitializer.class);
+
+    private final JdbcTemplate jdbcTemplate;
+    private final DataSource dataSource;
+
+    public TripNumberMigrationInitializer(JdbcTemplate jdbcTemplate, DataSource dataSource) {
+        this.jdbcTemplate = jdbcTemplate;
+        this.dataSource = dataSource;
+    }
+
+    @Override
+    public void run(ApplicationArguments args) throws Exception {
+        try (Connection connection = dataSource.getConnection()) {
+            String product = connection.getMetaData().getDatabaseProductName();
+            if (product == null || !product.toLowerCase().contains("postgresql")) {
+                return;
+            }
+        }
+
+        jdbcTemplate.execute("ALTER TABLE demo.trip ADD COLUMN IF NOT EXISTS trip_number VARCHAR(50)");
+        jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS demo.trip_sequence (
+                    tenant_id BIGINT PRIMARY KEY,
+                    start_value BIGINT NOT NULL DEFAULT 1,
+                    current_value BIGINT NOT NULL DEFAULT 0
+                )
+                """);
+        jdbcTemplate.execute("""
+                WITH numbered AS (
+                    SELECT trip_id,
+                           tenant_id,
+                           ROW_NUMBER() OVER (PARTITION BY tenant_id ORDER BY trip_id) AS seq_num
+                    FROM demo.trip
+                    WHERE trip_number IS NULL OR btrim(trip_number) = ''
+                )
+                UPDATE demo.trip t
+                SET trip_number = 'TR-' || LPAD(numbered.seq_num::text, 4, '0')
+                FROM numbered
+                WHERE t.trip_id = numbered.trip_id
+                """);
+        jdbcTemplate.execute("""
+                INSERT INTO demo.trip_sequence (tenant_id, start_value, current_value)
+                SELECT t.tenant_id,
+                       1,
+                       COALESCE(MAX(CAST(SUBSTRING(t.trip_number FROM '([0-9]+)$') AS BIGINT)), 0)
+                FROM demo.trip t
+                WHERE t.trip_number ~ '[0-9]+$'
+                GROUP BY t.tenant_id
+                ON CONFLICT (tenant_id) DO UPDATE
+                SET current_value = GREATEST(demo.trip_sequence.current_value, EXCLUDED.current_value)
+                """);
+        log.info("Verified demo.trip.trip_number and demo.trip_sequence.");
+    }
+}
