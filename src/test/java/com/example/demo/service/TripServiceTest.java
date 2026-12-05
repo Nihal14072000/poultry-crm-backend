@@ -58,6 +58,7 @@ class TripServiceTest {
     ) {
         return new TripService(
                 tripRepository,
+                mock(com.example.demo.repository.TripSequenceRepository.class),
                 mock(VehicleService.class),
                 mock(DriverService.class),
                 mock(SupervisorService.class),

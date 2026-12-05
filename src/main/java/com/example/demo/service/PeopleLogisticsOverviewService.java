@@ -107,6 +107,7 @@ public class PeopleLogisticsOverviewService {
             List<PeopleLogisticsTripResponse> tripResponses = tripFuture.join().stream()
                     .map(trip -> new PeopleLogisticsTripResponse(
                             trip.id(),
+                            trip.tripNumber(),
                             trip.date(),
                             trip.vehicleId(),
                             trip.vehicleName(),
@@ -167,6 +168,7 @@ public class PeopleLogisticsOverviewService {
                     Vehicle vehicle = vehiclesById.get(trip.getVehicleId());
                     return new TripSnapshot(
                             trip.getTripId(),
+                            nullToEmpty(trip.getTripNumber()),
                             trip.getDate(),
                             trip.getVehicleId(),
                             vehicle == null ? "" : nullToEmpty(vehicle.getVehNumber()),
@@ -250,6 +252,7 @@ public class PeopleLogisticsOverviewService {
 
     private record TripSnapshot(
             Integer id,
+            String tripNumber,
             java.time.LocalDate date,
             Integer vehicleId,
             String vehicleName,
