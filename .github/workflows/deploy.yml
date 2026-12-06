@@ -3,7 +3,7 @@ name: Deploy Spring Boot CRM
 on:
   pull_request:
     branches:
-      - cicd-deployment
+      - v5
     types:
       - closed
   workflow_dispatch:
@@ -18,7 +18,7 @@ concurrency:
 jobs:
   build-and-deploy:
     environment: dev
-    # Deploy only after a PR has actually been merged into cicd-deployment.
+    # Deploy only after a PR has actually been merged into v5.
     if: github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -27,7 +27,7 @@ jobs:
       - name: Checkout merged source
         uses: actions/checkout@v4
         with:
-          ref: ${{ github.event.pull_request.merge_commit_sha || (github.event_name == 'workflow_dispatch' && 'cicd-deployment') || github.sha }}
+          ref: ${{ github.event.pull_request.merge_commit_sha || (github.event_name == 'workflow_dispatch' && 'v5') || github.sha }}
 
       - name: Set up Java 21
         uses: actions/setup-java@v4
