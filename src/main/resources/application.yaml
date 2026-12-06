@@ -19,4 +19,5 @@ reports:
     poll-interval-ms: ${REPORT_WORKER_POLL_INTERVAL_MS:3000}
 
 mortality:
+  storage-dir: ${MORTALITY_STORAGE_DIR:./storage/mortalities}
   oracle-par-url: ${MORTALITY_ORACLE_PAR_URL}
