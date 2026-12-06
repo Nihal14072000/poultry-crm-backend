@@ -84,7 +84,7 @@ jobs:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
-          MORTALITY_ORACLE_PAR_URL: ${{ vars.MORTALITY_ORACLE_PAR_URL }}
+          MORTALITY_ORACLE_PAR_URL: ${{ secrets.MORTALITY_ORACLE_PAR_URL }}
         run: |
           set -euo pipefail
           test -n "$MORTALITY_ORACLE_PAR_URL" || { echo "Missing MORTALITY_ORACLE_PAR_URL environment variable"; exit 1; }
