@@ -36,7 +36,8 @@ public class AuthController {
             "DRIVER", "Driver",
             "SUPERVISOR", "Supervisor",
             "ACCOUNTANT", "Accountant",
-            "LABOUR", "Labour"
+            "LABOUR", "Labour",
+            "BOOKER", "Booker"
     );
 
     private final SignupService signupService;

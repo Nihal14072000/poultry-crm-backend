@@ -75,7 +75,7 @@ public class TripDeliveryDetailsService {
 
         // Pickup IDs are available only after deliveries have been retrieved.
         CompletableFuture<List<SupplierPickupRetrieveResponse>> pickupsFuture =
-                deliveriesFuture.thenCompose(this::retrieveSupplierPickupsAsync);
+                deliveriesFuture.thenCompose(deliveries -> retrieveSupplierPickupsAsync(tripId, deliveries));
 
         TripDeliveryDetailsResponse response = CompletableFuture.allOf(
                         deliveriesFuture, mortalitiesFuture, expensesFuture, paymentsFuture, pickupsFuture)
@@ -93,6 +93,7 @@ public class TripDeliveryDetailsService {
     }
 
     private CompletableFuture<List<SupplierPickupRetrieveResponse>> retrieveSupplierPickupsAsync(
+            Integer tripId,
             List<DeliveryRetrieveResponse> deliveries
     ) {
         LinkedHashSet<Integer> pickupIds = new LinkedHashSet<>();
@@ -106,7 +107,7 @@ public class TripDeliveryDetailsService {
 
         List<CompletableFuture<SupplierPickupRetrieveResponse>> pickupFutures = pickupIds.stream()
                 .map(pickupId -> CompletableFuture.supplyAsync(
-                                () -> supplierPickupService.retrieve(pickupId), tripDeliveryExecutor)
+                                () -> supplierPickupService.retrieve(pickupId, tripId), tripDeliveryExecutor)
                         .thenApply(pickup -> pickup
                                 .filter(value -> Boolean.TRUE.equals(value.getIsActive())
                                         && !Boolean.TRUE.equals(value.getIsDeleted()))

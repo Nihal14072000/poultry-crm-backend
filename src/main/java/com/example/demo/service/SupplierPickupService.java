@@ -38,12 +38,17 @@ public class SupplierPickupService extends CrudService<SupplierPickup> {
 
     @Transactional(readOnly = true)
     public Optional<SupplierPickupRetrieveResponse> retrieve(Integer pickupId) {
-        return findById(pickupId).map(this::toResponse);
+        return retrieve(pickupId, null);
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<SupplierPickupRetrieveResponse> retrieve(Integer pickupId, Integer tripId) {
+        return findById(pickupId).map(pickup -> toResponse(pickup, tripId));
     }
 
     @Transactional
     public SupplierPickupRetrieveResponse createAndRetrieve(SupplierPickup pickup) {
-        return toResponse(super.create(pickup));
+        return toResponse(super.create(pickup), null);
     }
 
     @Override
@@ -54,23 +59,28 @@ public class SupplierPickupService extends CrudService<SupplierPickup> {
             return Optional.empty();
         }
         SupplierPickup current = existing.get();
+        if (pickup.getActualOrderId() == null) {
+            pickup.setActualOrderId(current.getActualOrderId());
+        }
         pickup.setIsActive(current.getIsActive());
         pickup.setIsDeleted(current.getIsDeleted());
         return super.update(id, pickup);
     }
 
-    private SupplierPickupRetrieveResponse toResponse(SupplierPickup pickup) {
+    private SupplierPickupRetrieveResponse toResponse(SupplierPickup pickup, Integer tripId) {
         BuyingParty buyingParty = pickup.getBuyingPartyId() == null
                 ? null
                 : buyingPartyService.findById(pickup.getBuyingPartyId()).orElse(null);
+        Integer effectiveTripId = tripId != null ? tripId : resolveTripId(pickup);
 
         return SupplierPickupRetrieveResponse.builder()
                 .id(pickup.getId())
                 .buyingParty(buyingParty)
-                .actualOrders(pickup.getBuyingPartyId() == null
+                .actualOrders(pickup.getBuyingPartyId() == null || effectiveTripId == null
                         ? List.of()
                         : partyOrderRelationService.findActiveOrders(
-                                pickup.getBuyingPartyId(), PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE))
+                                effectiveTripId, pickup.getBuyingPartyId(),
+                                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE))
                 .note(pickup.getNote())
                 .isActive(pickup.getIsActive())
                 .isDeleted(pickup.getIsDeleted())
@@ -79,5 +89,14 @@ public class SupplierPickupService extends CrudService<SupplierPickup> {
                 .createdBy(pickup.getCreatedBy())
                 .updatedBy(pickup.getUpdatedBy())
                 .build();
+    }
+
+    private Integer resolveTripId(SupplierPickup pickup) {
+        if (pickup.getActualOrderId() == null) {
+            return null;
+        }
+        return orderService.findById(pickup.getActualOrderId())
+                .map(Order::getTripId)
+                .orElse(null);
     }
 }
