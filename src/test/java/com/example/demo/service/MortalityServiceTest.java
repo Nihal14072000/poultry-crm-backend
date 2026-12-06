@@ -11,7 +11,8 @@ import static org.mockito.Mockito.when;
 
 class MortalityServiceTest {
     private final MortalityRepository repository = mock(MortalityRepository.class);
-    private final MortalityService service = new MortalityService(repository);
+    private final MortalityService service =
+            new MortalityService(repository, "./target/test-mortalities", "");
 
     @Test
     void findByTripIdReturnsEmptyWhenTripHasNoMortalityRecords() {
