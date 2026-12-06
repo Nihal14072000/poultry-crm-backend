@@ -84,9 +84,13 @@ jobs:
           DEPLOY_HOST: ${{ vars.DEPLOY_HOST }}
           DEPLOY_USER: ${{ vars.DEPLOY_USER }}
           DEPLOY_PATH: ${{ vars.DEPLOY_PATH }}
+          MORTALITY_ORACLE_PAR_URL: ${{ secrets.MORTALITY_ORACLE_PAR_URL }}
         run: |
           set -euo pipefail
-          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "DEPLOY_PATH='$DEPLOY_PATH' bash -s" <<'REMOTE'
+          test -n "$MORTALITY_ORACLE_PAR_URL" || { echo "Missing MORTALITY_ORACLE_PAR_URL environment variable"; exit 1; }
+          # Quote the value for the remote shell without printing the PAR URL.
+          REMOTE_PAR_URL=$(printf '%q' "$MORTALITY_ORACLE_PAR_URL")
+          ssh -i ~/.ssh/deploy_key "$DEPLOY_USER@$DEPLOY_HOST" "DEPLOY_PATH=$(printf '%q' "$DEPLOY_PATH") GITHUB_MORTALITY_ORACLE_PAR_URL=$REMOTE_PAR_URL bash -s" <<'REMOTE'
           set -euo pipefail
           cd "$DEPLOY_PATH"
 
@@ -111,6 +115,10 @@ jobs:
             . ./.env
             set +a
           fi
+
+          # The GitHub Actions environment variable is forwarded separately so
+          # it cannot be lost between the runner and the VM's Spring process.
+          export MORTALITY_ORACLE_PAR_URL="$GITHUB_MORTALITY_ORACLE_PAR_URL"
 
           nohup java -jar "$DEPLOY_PATH/app.jar" \
             --spring.config.additional-location=file:/home/ubuntu/poultry-crm-backend/target/application.yaml \
