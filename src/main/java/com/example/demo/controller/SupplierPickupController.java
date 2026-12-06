@@ -17,6 +17,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -51,10 +52,13 @@ public class SupplierPickupController {
     @GetMapping("/{id}/retrieve")
     @Operation(
             summary = "Retrieve supplier pickup details",
-            description = "Returns the supplier pickup with its buying party and all actual orders associated with that party. Returns 404 if it does not exist."
+            description = "Returns the supplier pickup with its buying party and all actual orders associated with that party for the trip. Returns 404 if it does not exist."
     )
-    public ResponseEntity<SupplierPickupRetrieveResponse> retrieve(@PathVariable Integer id) {
-        return service.retrieve(id).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
+    public ResponseEntity<SupplierPickupRetrieveResponse> retrieve(
+            @PathVariable Integer id,
+            @RequestParam(required = false) Integer tripId
+    ) {
+        return service.retrieve(id, tripId).map(ResponseEntity::ok).orElseGet(() -> ResponseEntity.notFound().build());
     }
 
     @PostMapping

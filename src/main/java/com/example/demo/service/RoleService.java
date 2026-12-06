@@ -51,6 +51,17 @@ public class RoleService {
                         "transition", List.of("payments", "expenses", "receivables", "payables"),
                         "approve", List.of("payments", "expenses")));
         ensureRole(tenantId, "Labour", List.of("deliveries"), Map.of());
+        Role bookerRole = ensureRole(tenantId, "Booker",
+                List.of("trips", "deliveries", "vehicles", "payments", "expenses", "employees",
+                        "suppliers", "vendor-destinations"),
+                Map.of(
+                        "create", List.of("trips", "payments", "expenses", "suppliers", "vendor-destinations"),
+                        "update", List.of("trips", "deliveries", "payments", "expenses"),
+                        "transition", List.of("trips", "deliveries")
+                ));
+        ensureRoleIncludes(bookerRole,
+                List.of("suppliers", "vendor-destinations"),
+                Map.of("create", List.of("suppliers", "vendor-destinations")));
         return adminRole;
     }
 
@@ -69,6 +80,36 @@ public class RoleService {
             return roles.findByTenantIdAndNameIgnoreCase(tenantId, employee.getType().trim());
         }
         return Optional.empty();
+    }
+
+    private void ensureRoleIncludes(Role role, List<String> requiredResources, Map<String, List<String>> requiredActions) {
+        boolean changed = false;
+        List<String> updatedResources = new java.util.ArrayList<>(
+                role.getResources() == null ? List.of() : role.getResources());
+        for (String resource : requiredResources) {
+            if (!updatedResources.contains(resource)) {
+                updatedResources.add(resource);
+                changed = true;
+            }
+        }
+        Map<String, List<String>> updatedActions = new LinkedHashMap<>();
+        if (role.getActions() != null) {
+            role.getActions().forEach((k, v) -> updatedActions.put(k, new java.util.ArrayList<>(v == null ? List.of() : v)));
+        }
+        for (Map.Entry<String, List<String>> entry : requiredActions.entrySet()) {
+            List<String> list = updatedActions.computeIfAbsent(entry.getKey(), ignored -> new java.util.ArrayList<>());
+            for (String resource : entry.getValue()) {
+                if (!list.contains(resource)) {
+                    list.add(resource);
+                    changed = true;
+                }
+            }
+        }
+        if (changed) {
+            role.setResources(List.copyOf(updatedResources));
+            role.setActions(updatedActions);
+            roles.save(role);
+        }
     }
 
     private Role ensureRole(long tenantId, String name, List<String> resources, Map<String, List<String>> actions) {
