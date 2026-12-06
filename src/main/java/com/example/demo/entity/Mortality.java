@@ -24,6 +24,9 @@ public class Mortality extends TenantEntity implements ActiveRecord, AuditableRe
     @Column(length = 255)
     private String reason;
 
+    @Column(name = "image_path", length = 512)
+    private String imagePath;
+
     @Column(name = "isactive")
     private Boolean isActive = true;
 
