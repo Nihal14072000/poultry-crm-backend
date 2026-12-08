@@ -26,14 +26,6 @@ public class SecurityConfig {
                         .requestMatchers(HttpMethod.POST, "/api/auth/signup").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**").permitAll()
                         .requestMatchers("/api/tenants/**").hasRole("SUPERUSER")
-                        .requestMatchers("/api/roles/**").hasRole("ADMIN")
-                        .requestMatchers("/api/admin/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/employees/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/employees/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/employees/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.POST, "/api/drivers/**", "/api/supervisors/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.PUT, "/api/drivers/**", "/api/supervisors/**").hasRole("ADMIN")
-                        .requestMatchers(HttpMethod.DELETE, "/api/drivers/**", "/api/supervisors/**").hasRole("ADMIN")
                         .anyRequest().authenticated())
                 .build();
     }
