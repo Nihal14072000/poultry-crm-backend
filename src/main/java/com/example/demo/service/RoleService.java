@@ -41,8 +41,9 @@ public class RoleService {
     public Role seedDefaultsForTenant(long tenantId) {
         Role adminRole = ensureRole(tenantId, "Organization Admin", ADMIN_RESOURCES, ADMIN_ACTIONS);
         ensureRole(tenantId, "Driver", List.of("trips", "deliveries"), Map.of());
-        ensureRole(tenantId, "Supervisor", List.of("deliveries"),
+        Role supervisorRole = ensureRole(tenantId, "Supervisor", List.of("dashboard", "deliveries"),
                 Map.of("update", List.of("deliveries"), "transition", List.of("deliveries")));
+        ensureRoleIncludes(supervisorRole, List.of("dashboard"), Map.of());
         ensureRole(tenantId, "Accountant",
                 List.of("dashboard", "finance", "receivables", "payables", "payments", "expenses",
                         "profitability", "sales", "procurement", "reports", "analytics", "documents", "notifications", "audit"),
