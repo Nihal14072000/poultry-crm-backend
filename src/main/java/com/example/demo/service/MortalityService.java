@@ -18,6 +18,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.net.URI;
 import java.net.URLEncoder;
 import java.net.http.HttpClient;
@@ -63,12 +64,24 @@ public class MortalityService extends CrudService<Mortality> {
 
     @Override
     @Transactional
+    public Mortality create(Mortality mortality) {
+        if (mortality.getWeight() == null) {
+            mortality.setWeight(BigDecimal.ZERO);
+        }
+        return super.create(mortality);
+    }
+
+    @Override
+    @Transactional
     public Optional<Mortality> update(Integer id, Mortality mortality) {
         Optional<Mortality> existing = super.findById(id);
         if (existing.isEmpty()) {
             return Optional.empty();
         }
         Mortality current = existing.get();
+        if (mortality.getWeight() == null) {
+            mortality.setWeight(BigDecimal.ZERO);
+        }
         if (mortality.getImagePath() == null) {
             mortality.setImagePath(current.getImagePath());
         }

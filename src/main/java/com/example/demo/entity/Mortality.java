@@ -4,6 +4,7 @@ import jakarta.persistence.*;
 import lombok.Data;
 import lombok.NoArgsConstructor;
 
+import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 @Entity
@@ -20,6 +21,9 @@ public class Mortality extends TenantEntity implements ActiveRecord, AuditableRe
 
     @Column(name = "combined_mortality")
     private Integer combinedMortality;
+
+    @Column(name = "weight", precision = 12, scale = 2)
+    private BigDecimal weight = BigDecimal.ZERO;
 
     @Column(length = 255)
     private String reason;
