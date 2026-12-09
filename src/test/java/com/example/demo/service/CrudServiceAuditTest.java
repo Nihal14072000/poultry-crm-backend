@@ -53,15 +53,20 @@ class CrudServiceAuditTest {
         authenticateAs(84);
         LocalDateTime createdAt = LocalDateTime.now().minusDays(1);
         Vehicle existing = new Vehicle();
+        existing.setTenantId(1L);
         existing.setCreateDate(createdAt);
         existing.setCreatedBy(42);
         when(repository.findById(7)).thenReturn(Optional.of(existing));
         when(repository.save(any(Vehicle.class))).thenAnswer(invocation -> invocation.getArgument(0));
         Vehicle updated = new Vehicle();
+        updated.setIsActive(false);
+        updated.setIsDeleted(true);
 
         service.update(7, updated);
 
         assertEquals(7, updated.getId());
+        assertEquals(false, updated.getIsActive());
+        assertEquals(true, updated.getIsDeleted());
         assertEquals(createdAt, updated.getCreateDate());
         assertEquals(42, updated.getCreatedBy());
         assertNotNull(updated.getUpdatedDate());

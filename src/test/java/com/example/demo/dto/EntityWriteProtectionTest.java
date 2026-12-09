@@ -6,12 +6,11 @@ import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class EntityWriteProtectionTest {
 
     @Test
-    void ignoresServerManagedPaymentFieldsDuringEntityDeserialization() throws Exception {
+    void allowsActiveStatusUpdatesButIgnoresAuditFieldsDuringEntityDeserialization() throws Exception {
         String json = """
                 {
                   "amount": 125.00,
@@ -26,8 +25,8 @@ class EntityWriteProtectionTest {
 
         Payment payment = new ObjectMapper().readValue(json, Payment.class);
 
-        assertTrue(payment.getIsActive());
-        assertEquals(false, payment.getIsDeleted());
+        assertEquals(false, payment.getIsActive());
+        assertEquals(true, payment.getIsDeleted());
         assertNull(payment.getCreatedBy());
         assertNull(payment.getUpdatedBy());
         assertNull(payment.getCreateDate());
