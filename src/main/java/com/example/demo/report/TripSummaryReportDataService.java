@@ -107,6 +107,7 @@ public class TripSummaryReportDataService {
             mortalityRow.put("reference_id", mortality.getId());
             mortalityRow.put("description", value(mortality.getReason()));
             mortalityRow.put("quantity", mortality.getCombinedMortality());
+            mortalityRow.put("weight", mortality.getWeight() != null ? mortality.getWeight() : BigDecimal.ZERO);
             rows.add(mortalityRow);
         }
 
