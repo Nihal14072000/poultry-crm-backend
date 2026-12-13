@@ -116,6 +116,7 @@ public class PaymentController {
         payment.setPaymentDate(request.getPaymentDate());
         payment.setPaymentMethod(request.getPaymentMethod());
         payment.setExternalReference(request.getExternalReference());
+        payment.setBillNumber(request.getBillNumber());
         payment.setSellingPartyId(request.getSellingPartyId());
         payment.setStatus(request.getStatus());
         return payment;

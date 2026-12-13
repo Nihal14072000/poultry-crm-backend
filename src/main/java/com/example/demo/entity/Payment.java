@@ -73,6 +73,9 @@ public class Payment extends TenantEntity implements ActiveRecord, AuditableReco
     @Column(name = "external_reference", length = 100)
     private String externalReference;
 
+    @Column(name = "bill_number", length = 100)
+    private String billNumber;
+
     @Column(name = "selling_party_id")
     private Integer sellingPartyId;
 

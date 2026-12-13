@@ -22,6 +22,7 @@ public class PaymentWriteRequest {
     private LocalDate paymentDate;
     private String paymentMethod;
     private String externalReference;
+    private String billNumber;
     private Integer sellingPartyId;
     private String status;
 }
