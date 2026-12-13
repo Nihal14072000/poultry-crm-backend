@@ -7,6 +7,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Objects;
+import java.util.Optional;
 
 @Service
 public class EmployeeService extends CrudService<Employee> {
@@ -29,6 +30,14 @@ public class EmployeeService extends CrudService<Employee> {
         Employee savedEmployee = employeeRepository.save(employee);
         accountProvisioner.createAccount(savedEmployee, username);
         return savedEmployee;
+    }
+
+    @Override
+    @Transactional
+    public Optional<Employee> update(Integer id, Employee employee) {
+        Optional<Employee> updated = super.update(id, employee);
+        updated.ifPresent(accountProvisioner::syncRole);
+        return updated;
     }
 
     @Override
