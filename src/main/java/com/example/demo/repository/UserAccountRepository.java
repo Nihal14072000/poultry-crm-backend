@@ -19,6 +19,8 @@ public interface UserAccountRepository extends JpaRepository<UserAccount, Intege
     @Query("SELECT COUNT(u) > 0 FROM UserAccount u WHERE LOWER(REPLACE(u.username, ' ', '')) = :username")
     boolean existsByNormalizedUsername(@Param("username") String username);
 
+    Optional<UserAccount> findByEmployeeId(Integer employeeId);
+
     boolean existsByEmployeeId(Integer employeeId);
 
     boolean existsByRole(AppRole role);
