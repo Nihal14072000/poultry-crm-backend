@@ -37,6 +37,7 @@ public class PaymentRetrieveResponse {
     private LocalDate paymentDate;
     private String paymentMethod;
     private String externalReference;
+    private String billNumber;
     private Integer sellingPartyId;
     private SellingPartydto sellingParty;
     private String status;
@@ -70,6 +71,7 @@ public class PaymentRetrieveResponse {
                 .paymentDate(payment.getPaymentDate())
                 .paymentMethod(payment.getPaymentMethod())
                 .externalReference(payment.getExternalReference())
+                .billNumber(payment.getBillNumber())
                 .sellingPartyId(payment.getSellingPartyId())
                 .sellingParty(sellingParty)
                 .status(payment.getStatus())

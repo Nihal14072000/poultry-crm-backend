@@ -60,6 +60,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Integer> {
               and (:paymentType is null or p.paymentType = :paymentType)
               and (:partyId is null or p.buyingPartyId = :partyId or p.sellingPartyId = :partyId)
               and (:q is null or lower(coalesce(p.externalReference, '')) like :q
+                   or lower(coalesce(p.billNumber, '')) like :q
                    or lower(coalesce(p.note, '')) like :q
                    or lower(coalesce(p.paymentMethod, '')) like :q
                    or lower(coalesce(p.paymentType, '')) like :q
