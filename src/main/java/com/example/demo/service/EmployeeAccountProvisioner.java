@@ -81,6 +81,21 @@ public class EmployeeAccountProvisioner {
         userAccountRepository.save(account);
     }
 
+    public void syncRole(Employee employee) {
+        userAccountRepository.findByEmployeeId(employee.getId()).ifPresent(account -> {
+            long tenantId = employee.getTenantId() != null
+                    ? employee.getTenantId()
+                    : TenantContext.currentTenantIdOrDefault();
+            Long roleId = employee.getType() == null || employee.getType().isBlank()
+                    ? null
+                    : roleRepository.findByTenantIdAndNameIgnoreCase(tenantId, employee.getType().trim())
+                            .map(role -> role.getId())
+                            .orElse(null);
+            account.setRoleId(roleId);
+            userAccountRepository.save(account);
+        });
+    }
+
     public void deleteAccount(Integer employeeId) {
         userAccountRepository.deleteByEmployeeId(employeeId);
     }
