@@ -20,6 +20,7 @@ public class VendorDeliveryRetrieveResponse {
     private SellingParty sellingParty;
     private List<Order> actualOrders;
     private String note;
+    private String billNumber;
     private Boolean isActive;
     private Boolean isDeleted;
     private LocalDateTime createDate;

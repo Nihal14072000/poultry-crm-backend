@@ -1,6 +1,8 @@
 package com.example.demo.controller;
 
 import com.example.demo.entity.Order;
+import com.example.demo.entity.Trip;
+import com.example.demo.repository.TripRepository;
 import com.example.demo.service.PartyOrderRelationService;
 import com.example.demo.service.OrderService;
 import org.springframework.http.HttpStatus;
@@ -19,16 +21,22 @@ import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.stream.Collectors;
 
 @RestController
 @RequestMapping("/api/orders")
 public class OrderController {
     private final OrderService service;
     private final PartyOrderRelationService partyOrderRelationService;
+    private final TripRepository tripRepository;
 
-    public OrderController(OrderService service, PartyOrderRelationService partyOrderRelationService) {
+    public OrderController(OrderService service, PartyOrderRelationService partyOrderRelationService, TripRepository tripRepository) {
         this.service = service;
         this.partyOrderRelationService = partyOrderRelationService;
+        this.tripRepository = tripRepository;
     }
 
     @GetMapping
@@ -42,18 +50,35 @@ public class OrderController {
             return ResponseEntity.badRequest().build();
         }
         if (partyId == null && partyType == null) {
-            return ResponseEntity.ok(service.findAll(startDate, endDate));
+            return ResponseEntity.ok(withTripNumbers(service.findAll(startDate, endDate)));
         }
         String resolvedType = resolveActualPartyType(partyType);
         if (partyId == null || partyId <= 0 || resolvedType == null) {
             return ResponseEntity.badRequest().build();
         }
         if (startDate == null && endDate == null) {
-            return ResponseEntity.ok(partyOrderRelationService.findActiveOrders(partyId, resolvedType));
+            return ResponseEntity.ok(withTripNumbers(partyOrderRelationService.findActiveOrders(partyId, resolvedType)));
         }
-        return ResponseEntity.ok(service.findActiveByPartyIdAndPartyType(
+        return ResponseEntity.ok(withTripNumbers(service.findActiveByPartyIdAndPartyType(
                 partyId, resolvedType, startDate, endDate
-        ));
+        )));
+    }
+
+    private List<Order> withTripNumbers(List<Order> orders) {
+        if (orders == null || orders.isEmpty()) return orders;
+        Set<Integer> tripIds = orders.stream()
+                .map(Order::getTripId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        if (tripIds.isEmpty()) return orders;
+        Map<Integer, String> tripNumbers = tripRepository.findAllById(tripIds).stream()
+                .collect(Collectors.toMap(Trip::getTripId, t -> t.getTripNumber() != null ? t.getTripNumber() : ("TR-" + t.getTripId()), (a, b) -> a));
+        for (Order order : orders) {
+            if (order.getTripId() != null) {
+                order.setTripNumber(tripNumbers.get(order.getTripId()));
+            }
+        }
+        return orders;
     }
 
     @GetMapping("/total")

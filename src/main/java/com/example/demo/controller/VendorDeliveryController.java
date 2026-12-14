@@ -132,6 +132,7 @@ public class VendorDeliveryController {
         delivery.setSellingPartyId(request.getSellingPartyId());
         delivery.setActualOrderId(request.getActualOrderId());
         delivery.setNote(request.getNote());
+        delivery.setBillNumber(request.getBillNumber());
         return delivery;
     }
 }

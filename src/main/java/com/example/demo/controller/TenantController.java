@@ -137,6 +137,11 @@ public class TenantController {
         return tenantConfService.getFeatureFlagsForCurrentTenant();
     }
 
+    @GetMapping("/{id}/config")
+    public java.util.Map<String, Boolean> tenantConfig(@PathVariable Long id) {
+        return tenantConfService.getFeatureFlagsForTenant(id);
+    }
+
     @PutMapping("/{id}/config/{key}")
     public TenantConf updateConfig(
             @PathVariable Long id,

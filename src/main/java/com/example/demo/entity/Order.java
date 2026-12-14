@@ -22,6 +22,8 @@ public class Order extends TenantEntity implements ActiveRecord, AuditableRecord
     private Integer id;
     @Column(name = "trip_id")
     private Integer tripId;
+    @jakarta.persistence.Transient
+    private String tripNumber;
     @Column(name = "order_type_id")
     private Integer orderTypeId;
     private Integer qty;
