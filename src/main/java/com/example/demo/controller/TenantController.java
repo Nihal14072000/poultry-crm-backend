@@ -7,8 +7,10 @@ import com.example.demo.entity.Tenant;
 import com.example.demo.entity.UserAccount;
 import com.example.demo.repository.TenantRepository;
 import com.example.demo.repository.UserAccountRepository;
+import com.example.demo.entity.TenantConf;
 import com.example.demo.service.EmployeeAccountProvisioner;
 import com.example.demo.service.RoleService;
+import com.example.demo.service.TenantConfService;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
@@ -34,17 +36,20 @@ public class TenantController {
     private final UserAccountRepository users;
     private final PasswordEncoder passwordEncoder;
     private final RoleService roleService;
+    private final TenantConfService tenantConfService;
 
     public TenantController(
             TenantRepository tenants,
             UserAccountRepository users,
             PasswordEncoder passwordEncoder,
-            RoleService roleService
+            RoleService roleService,
+            TenantConfService tenantConfService
     ) {
         this.tenants = tenants;
         this.users = users;
         this.passwordEncoder = passwordEncoder;
         this.roleService = roleService;
+        this.tenantConfService = tenantConfService;
     }
 
     @GetMapping
@@ -125,5 +130,20 @@ public class TenantController {
             existing.setActive(request.isActive());
         }
         return ResponseEntity.ok(tenants.save(existing));
+    }
+
+    @GetMapping("/current/config")
+    public java.util.Map<String, Boolean> currentConfig() {
+        return tenantConfService.getFeatureFlagsForCurrentTenant();
+    }
+
+    @PutMapping("/{id}/config/{key}")
+    public TenantConf updateConfig(
+            @PathVariable Long id,
+            @PathVariable String key,
+            @RequestBody java.util.Map<String, String> body
+    ) {
+        String value = body == null ? "false" : body.getOrDefault("value", "false");
+        return tenantConfService.upsertConfig(id, key, value);
     }
 }

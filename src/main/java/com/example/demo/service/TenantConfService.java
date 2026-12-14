@@ -1,0 +1,71 @@
+package com.example.demo.service;
+
+import com.example.demo.entity.TenantConf;
+import com.example.demo.repository.TenantConfRepository;
+import com.example.demo.security.TenantContext;
+import org.springframework.http.HttpStatus;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
+
+import java.time.LocalDateTime;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class TenantConfService {
+    public static final String DELIVERY_INVOICE_ENABLED = "delivery_invoice_enabled";
+
+    private final TenantConfRepository repository;
+
+    public TenantConfService(TenantConfRepository repository) {
+        this.repository = repository;
+    }
+
+    @Transactional(readOnly = true)
+    public boolean isFeatureEnabled(Long tenantId, String configKey) {
+        if (tenantId == null || configKey == null || configKey.isBlank()) {
+            return false;
+        }
+        return repository.findByTenantIdAndConfigKey(tenantId, configKey)
+                .filter(c -> Boolean.TRUE.equals(c.getIsActive()))
+                .map(c -> "true".equalsIgnoreCase(String.valueOf(c.getConfigValue()).trim()))
+                .orElse(false);
+    }
+
+    @Transactional(readOnly = true)
+    public void requireFeatureEnabled(String configKey) {
+        long tenantId = TenantContext.requireTenantId();
+        if (!isFeatureEnabled(tenantId, configKey)) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN,
+                    "This feature is not enabled for your organization.");
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Boolean> getFeatureFlagsForCurrentTenant() {
+        long tenantId = TenantContext.requireTenantId();
+        List<TenantConf> rows = repository.findByTenantIdAndIsActiveTrue(tenantId);
+        Map<String, Boolean> flags = new LinkedHashMap<>();
+        flags.put(DELIVERY_INVOICE_ENABLED, false);
+        for (TenantConf row : rows) {
+            flags.put(row.getConfigKey(), "true".equalsIgnoreCase(String.valueOf(row.getConfigValue()).trim()));
+        }
+        return flags;
+    }
+
+    @Transactional
+    public TenantConf upsertConfig(Long tenantId, String configKey, String configValue) {
+        LocalDateTime now = LocalDateTime.now();
+        TenantConf conf = repository.findByTenantIdAndConfigKey(tenantId, configKey)
+                .orElseGet(TenantConf::new);
+        conf.setTenantId(tenantId);
+        conf.setConfigKey(configKey.trim());
+        conf.setConfigValue(configValue == null ? "false" : configValue.trim());
+        conf.setIsActive(true);
+        if (conf.getCreatedAt() == null) conf.setCreatedAt(now);
+        conf.setUpdatedAt(now);
+        return repository.save(conf);
+    }
+}
