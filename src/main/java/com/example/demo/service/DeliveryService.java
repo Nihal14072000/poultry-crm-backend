@@ -152,6 +152,7 @@ public class DeliveryService extends CrudService<Delivery> {
         vendorDelivery.setSellingPartyId(saveSellingParty(request.getSellingParty()));
 
         vendorDelivery.setNote(request.getNote());
+        vendorDelivery.setBillNumber(request.getBillNumber());
         VendorDelivery savedVendorDelivery = vendorDeliveryService.update(request.getId(), vendorDelivery)
                 .orElseGet(() -> vendorDeliveryService.create(vendorDelivery));
 
@@ -263,6 +264,7 @@ public class DeliveryService extends CrudService<Delivery> {
                         : sellingPartyService.findById(vendorDelivery.getSellingPartyId()).orElse(null))
                 .actualOrders(actualOrders)
                 .note(vendorDelivery.getNote())
+                .billNumber(vendorDelivery.getBillNumber())
                 .isActive(vendorDelivery.getIsActive())
                 .isDeleted(vendorDelivery.getIsDeleted())
                 .createDate(vendorDelivery.getCreateDate())

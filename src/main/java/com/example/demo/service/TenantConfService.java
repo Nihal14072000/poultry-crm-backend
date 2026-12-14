@@ -45,7 +45,11 @@ public class TenantConfService {
 
     @Transactional(readOnly = true)
     public Map<String, Boolean> getFeatureFlagsForCurrentTenant() {
-        long tenantId = TenantContext.requireTenantId();
+        return getFeatureFlagsForTenant(TenantContext.requireTenantId());
+    }
+
+    @Transactional(readOnly = true)
+    public Map<String, Boolean> getFeatureFlagsForTenant(Long tenantId) {
         List<TenantConf> rows = repository.findByTenantIdAndIsActiveTrue(tenantId);
         Map<String, Boolean> flags = new LinkedHashMap<>();
         flags.put(DELIVERY_INVOICE_ENABLED, false);

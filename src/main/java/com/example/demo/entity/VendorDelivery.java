@@ -29,6 +29,9 @@ public class VendorDelivery extends TenantEntity implements ActiveRecord, Audita
     @Column(length = 500)
     private String note;
 
+    @Column(name = "bill_number", length = 100)
+    private String billNumber;
+
     @Column(name = "isactive")
     private Boolean isActive = true;
 

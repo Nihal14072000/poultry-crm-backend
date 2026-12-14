@@ -10,4 +10,5 @@ public class VendorDeliveryWriteRequest {
     private Integer sellingPartyId;
     private Integer actualOrderId;
     private String note;
+    private String billNumber;
 }

@@ -303,6 +303,7 @@ public class PaymentService extends CrudService<Payment> {
     ) {
         return TripRetrieveResponse.builder()
                 .tripId(trip.getTripId())
+                .tripNumber(trip.getTripNumber())
                 .buyingParties(relations.stream()
                         .filter(relation -> "B".equals(relation.getPartyType()))
                         .map(relation -> {
@@ -433,6 +434,7 @@ public class PaymentService extends CrudService<Payment> {
         var relations = tripPartyRelationService.findActiveByTripId(trip.getTripId());
         return TripRetrieveResponse.builder()
                 .tripId(trip.getTripId())
+                .tripNumber(trip.getTripNumber())
                 .buyingParties(relations.stream()
                         .filter(relation -> "B".equals(relation.getPartyType()))
                         .map(relation -> buyingPartyRepository.findById(relation.getPartyId())
