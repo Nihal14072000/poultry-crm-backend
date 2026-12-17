@@ -21,5 +21,6 @@ public class DeliveryInvoiceDto {
     private BigDecimal amountReceived;
     private BigDecimal balanceDue;
     private String pdfPath;
+    private Integer regenerationCount;
     private LocalDateTime updatedAt;
 }

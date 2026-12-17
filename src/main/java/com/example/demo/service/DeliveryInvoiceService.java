@@ -101,6 +101,143 @@ public class DeliveryInvoiceService {
     public DeliveryInvoiceDto generateOrRegenerate(Integer tripId, Integer vendorDeliveryId) {
         tenantConfService.requireFeatureEnabled(TenantConfService.DELIVERY_INVOICE_ENABLED);
         long tenantId = TenantContext.requireTenantId();
+        PreparedInvoice prepared = prepareInvoice(tenantId, tripId, vendorDeliveryId, null);
+
+        Optional<DeliveryInvoice> existingOpt = invoiceRepository
+                .findByTenantIdAndTripIdAndVendorDeliveryIdAndIsDeletedFalse(tenantId, tripId, vendorDeliveryId);
+        if (existingOpt.isPresent() && prepared.dataHash().equals(existingOpt.get().getDataHash())) {
+            return toDto(existingOpt.get(), prepared.party());
+        }
+
+        DeliveryInvoicePdfRenderer.InvoicePayload payload = prepared.payload();
+        byte[] pdfBytes = pdfRenderer.render(payload);
+        String previousPdfPath = existingOpt.map(DeliveryInvoice::getPdfPath).orElse(null);
+        String storedPath = storePdf(tenantId, tripId, vendorDeliveryId, pdfBytes);
+
+        LocalDateTime now = LocalDateTime.now();
+        DeliveryInvoice entity = existingOpt.orElseGet(DeliveryInvoice::new);
+        entity.setTenantId(tenantId);
+        entity.setTripId(tripId);
+        entity.setVendorDeliveryId(vendorDeliveryId);
+        entity.setSellingPartyId(prepared.party().getId());
+        entity.setInvoiceNumber(payload.invoiceNumber());
+        entity.setDataHash(prepared.dataHash());
+        entity.setPdfPath(storedPath);
+        entity.setTotalBillAmount(payload.totalBillAmount());
+        entity.setOutstandingBalance(payload.outstandingBalance());
+        entity.setAmountReceived(payload.amountReceived());
+        entity.setBalanceDue(payload.balanceDue());
+        int currentRegenCount = entity.getRegenerationCount() == null ? 0 : entity.getRegenerationCount();
+        entity.setRegenerationCount(existingOpt.isPresent() ? currentRegenCount + 1 : 0);
+        entity.setIsActive(true);
+        entity.setIsDeleted(false);
+        if (entity.getCreatedAt() == null) entity.setCreatedAt(now);
+        entity.setUpdatedAt(now);
+
+        DeliveryInvoice saved = invoiceRepository.save(entity);
+        if (previousPdfPath != null && !previousPdfPath.isBlank() && !previousPdfPath.equals(storedPath)) {
+            deleteStoredPdf(previousPdfPath);
+        }
+        return toDto(saved, prepared.party());
+    }
+
+    @Transactional(readOnly = true)
+    public LoadedPdf loadPdf(Integer invoiceId) {
+        tenantConfService.requireFeatureEnabled(TenantConfService.DELIVERY_INVOICE_ENABLED);
+        long tenantId = TenantContext.requireTenantId();
+        DeliveryInvoice invoice = invoiceRepository.findByIdAndTenantIdAndIsDeletedFalse(invoiceId, tenantId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found"));
+        try {
+            byte[] bytes = readPdfBytes(invoice.getPdfPath());
+            String safeName = invoice.getInvoiceNumber().replaceAll("[^a-zA-Z0-9._-]+", "_") + ".pdf";
+            return new LoadedPdf(bytes, safeName);
+        } catch (IOException e) {
+            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to read invoice PDF", e);
+        }
+    }
+
+    private String storePdf(long tenantId, Integer tripId, Integer vendorDeliveryId, byte[] bytes) {
+        String key = "invoices/" + tenantId + "/" + tripId + "/vd-" + vendorDeliveryId + "-" + System.currentTimeMillis() + ".pdf";
+        if (!oracleParBaseUrl.isEmpty()) {
+            try {
+                URI uri = URI.create(oracleParBaseUrl + encodeObjectKey(key));
+                HttpRequest req = HttpRequest.newBuilder(uri)
+                        .timeout(Duration.ofSeconds(20))
+                        .header("Content-Type", "application/pdf")
+                        .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes))
+                        .build();
+                HttpResponse<Void> resp = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                    return key;
+                }
+            } catch (Exception ignored) {
+                // Fall back to local storage if Oracle PAR is unreachable
+            }
+        }
+        try {
+            Path target = localStorageDir.resolve(key).normalize();
+            Files.createDirectories(target.getParent());
+            Files.write(target, bytes);
+            return target.toString();
+        } catch (IOException e) {
+            throw new IllegalStateException("Failed to store invoice PDF", e);
+        }
+    }
+
+    private byte[] readPdfBytes(String storedPath) throws IOException {
+        if (!oracleParBaseUrl.isEmpty() && storedPath != null && !storedPath.contains(":\\") && !storedPath.startsWith("/")) {
+            URI uri = URI.create(oracleParBaseUrl + encodeObjectKey(storedPath));
+            HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build();
+            try {
+                HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
+                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
+                    return resp.body();
+                }
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Oracle download interrupted", e);
+            }
+        }
+        return Files.readAllBytes(Paths.get(storedPath));
+    }
+
+    private void deleteStoredPdf(String storedPath) {
+        if (storedPath == null || storedPath.isBlank() || "ON_THE_FLY".equals(storedPath)) {
+            return;
+        }
+        if (!oracleParBaseUrl.isEmpty() && !storedPath.contains(":\\") && !storedPath.startsWith("/")) {
+            try {
+                URI uri = URI.create(oracleParBaseUrl + encodeObjectKey(storedPath));
+                HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(15)).DELETE().build();
+                httpClient.send(req, HttpResponse.BodyHandlers.discarding());
+                return;
+            } catch (Exception ignored) {
+                // Best-effort cleanup of previous remote object
+            }
+        }
+        try {
+            Files.deleteIfExists(Paths.get(storedPath));
+        } catch (Exception ignored) {
+            // Best-effort cleanup of previous local file
+        }
+    }
+
+    private String encodeObjectKey(String key) {
+        String[] segments = key.split("/");
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < segments.length; i++) {
+            if (i > 0) sb.append('/');
+            sb.append(URLEncoder.encode(segments[i], StandardCharsets.UTF_8).replace("+", "%20"));
+        }
+        return sb.toString();
+    }
+
+    private PreparedInvoice prepareInvoice(
+            long tenantId,
+            Integer tripId,
+            Integer vendorDeliveryId,
+            String invoiceNumberOverride
+    ) {
         Trip trip = tripRepository.findById(tripId)
                 .filter(t -> Objects.equals(t.getTenantId(), tenantId))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Trip not found"));
@@ -203,13 +340,9 @@ public class DeliveryInvoiceService {
                 tripId, vendorDeliveryId, party.getId(), invoiceDate, supervisorName,
                 lines, totalBillAmount, outstandingBalance, upiReceived, cashReceived, otherReceived);
 
-        Optional<DeliveryInvoice> existingOpt = invoiceRepository
-                .findByTenantIdAndTripIdAndVendorDeliveryIdAndIsDeletedFalse(tenantId, tripId, vendorDeliveryId);
-        if (existingOpt.isPresent() && dataHash.equals(existingOpt.get().getDataHash())) {
-            throw new ResponseStatusException(HttpStatus.CONFLICT, "Invoice with same data already exists.");
-        }
-
-        String invoiceNumber = buildInvoiceNumber(trip, party, tenantId);
+        String invoiceNumber = (invoiceNumberOverride != null && !invoiceNumberOverride.isBlank())
+                ? invoiceNumberOverride
+                : buildInvoiceNumber(trip, party, tenantId);
 
         DeliveryInvoicePdfRenderer.InvoicePayload payload = new DeliveryInvoicePdfRenderer.InvoicePayload(
                 orgName,
@@ -230,46 +363,14 @@ public class DeliveryInvoiceService {
                 amountReceived,
                 balanceDue
         );
-
-        byte[] pdfBytes = pdfRenderer.render(payload);
-        String storedPath = storePdf(tenantId, tripId, vendorDeliveryId, pdfBytes);
-
-        LocalDateTime now = LocalDateTime.now();
-        DeliveryInvoice entity = existingOpt.orElseGet(DeliveryInvoice::new);
-        entity.setTenantId(tenantId);
-        entity.setTripId(tripId);
-        entity.setVendorDeliveryId(vendorDeliveryId);
-        entity.setSellingPartyId(party.getId());
-        entity.setInvoiceNumber(invoiceNumber);
-        entity.setDataHash(dataHash);
-        entity.setPdfPath(storedPath);
-        entity.setTotalBillAmount(totalBillAmount);
-        entity.setOutstandingBalance(outstandingBalance);
-        entity.setAmountReceived(amountReceived);
-        entity.setBalanceDue(balanceDue);
-        entity.setIsActive(true);
-        entity.setIsDeleted(false);
-        if (entity.getCreatedAt() == null) entity.setCreatedAt(now);
-        entity.setUpdatedAt(now);
-
-        DeliveryInvoice saved = invoiceRepository.save(entity);
-        return toDto(saved, party);
+        return new PreparedInvoice(party, payload, dataHash);
     }
 
-    @Transactional(readOnly = true)
-    public LoadedPdf loadPdf(Integer invoiceId) {
-        tenantConfService.requireFeatureEnabled(TenantConfService.DELIVERY_INVOICE_ENABLED);
-        long tenantId = TenantContext.requireTenantId();
-        DeliveryInvoice invoice = invoiceRepository.findByIdAndTenantIdAndIsDeletedFalse(invoiceId, tenantId)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Invoice not found"));
-        try {
-            byte[] bytes = readPdfBytes(invoice.getPdfPath());
-            String safeName = invoice.getInvoiceNumber().replaceAll("[^a-zA-Z0-9._-]+", "_") + ".pdf";
-            return new LoadedPdf(bytes, safeName);
-        } catch (IOException e) {
-            throw new ResponseStatusException(HttpStatus.INTERNAL_SERVER_ERROR, "Failed to read invoice PDF", e);
-        }
-    }
+    private record PreparedInvoice(
+            SellingParty party,
+            DeliveryInvoicePdfRenderer.InvoicePayload payload,
+            String dataHash
+    ) {}
 
     public record LoadedPdf(byte[] bytes, String filename) {}
 
@@ -331,61 +432,6 @@ public class DeliveryInvoiceService {
         }
     }
 
-    private String storePdf(long tenantId, Integer tripId, Integer vendorDeliveryId, byte[] bytes) {
-        String key = "invoices/" + tenantId + "/" + tripId + "/vd-" + vendorDeliveryId + "-" + System.currentTimeMillis() + ".pdf";
-        if (!oracleParBaseUrl.isEmpty()) {
-            try {
-                URI uri = URI.create(oracleParBaseUrl + encodeObjectKey(key));
-                HttpRequest req = HttpRequest.newBuilder(uri)
-                        .timeout(Duration.ofSeconds(20))
-                        .header("Content-Type", "application/pdf")
-                        .PUT(HttpRequest.BodyPublishers.ofByteArray(bytes))
-                        .build();
-                HttpResponse<Void> resp = httpClient.send(req, HttpResponse.BodyHandlers.discarding());
-                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
-                    return key;
-                }
-            } catch (Exception ignored) {
-                // Fall back to local storage if Oracle PAR is unreachable
-            }
-        }
-        try {
-            Path target = localStorageDir.resolve(key).normalize();
-            Files.createDirectories(target.getParent());
-            Files.write(target, bytes);
-            return target.toString();
-        } catch (IOException e) {
-            throw new IllegalStateException("Failed to store invoice PDF", e);
-        }
-    }
-
-    private byte[] readPdfBytes(String storedPath) throws IOException {
-        if (!oracleParBaseUrl.isEmpty() && storedPath != null && !storedPath.contains(":\\") && !storedPath.startsWith("/")) {
-            URI uri = URI.create(oracleParBaseUrl + encodeObjectKey(storedPath));
-            HttpRequest req = HttpRequest.newBuilder(uri).timeout(Duration.ofSeconds(20)).GET().build();
-            try {
-                HttpResponse<byte[]> resp = httpClient.send(req, HttpResponse.BodyHandlers.ofByteArray());
-                if (resp.statusCode() >= 200 && resp.statusCode() < 300) {
-                    return resp.body();
-                }
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new IOException("Oracle download interrupted", e);
-            }
-        }
-        return Files.readAllBytes(Paths.get(storedPath));
-    }
-
-    private String encodeObjectKey(String key) {
-        String[] segments = key.split("/");
-        StringBuilder sb = new StringBuilder();
-        for (int i = 0; i < segments.length; i++) {
-            if (i > 0) sb.append('/');
-            sb.append(URLEncoder.encode(segments[i], StandardCharsets.UTF_8).replace("+", "%20"));
-        }
-        return sb.toString();
-    }
-
     private BigDecimal sumForParty(List<Object[]> rows, Integer partyId) {
         if (rows == null || partyId == null) return BigDecimal.ZERO;
         for (Object[] row : rows) {
@@ -412,6 +458,7 @@ public class DeliveryInvoiceService {
                 .amountReceived(inv.getAmountReceived())
                 .balanceDue(inv.getBalanceDue())
                 .pdfPath(inv.getPdfPath())
+                .regenerationCount(inv.getRegenerationCount() != null ? inv.getRegenerationCount() : 0)
                 .updatedAt(inv.getUpdatedAt())
                 .build();
     }

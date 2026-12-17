@@ -46,6 +46,9 @@ public class DeliveryInvoice extends TenantEntity {
     @Column(name = "balance_due", nullable = false, precision = 14, scale = 2)
     private BigDecimal balanceDue = BigDecimal.ZERO;
 
+    @Column(name = "regeneration_count", nullable = false)
+    private Integer regenerationCount = 0;
+
     @Column(name = "isactive", nullable = false)
     private Boolean isActive = true;
 

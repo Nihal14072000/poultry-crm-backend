@@ -16,6 +16,7 @@ import java.util.Map;
 @Service
 public class TenantConfService {
     public static final String DELIVERY_INVOICE_ENABLED = "delivery_invoice_enabled";
+    public static final String GROUPED_TRIP_PAYMENTS_ENABLED = "grouped_trip_payments_enabled";
 
     private final TenantConfRepository repository;
 
@@ -53,6 +54,7 @@ public class TenantConfService {
         List<TenantConf> rows = repository.findByTenantIdAndIsActiveTrue(tenantId);
         Map<String, Boolean> flags = new LinkedHashMap<>();
         flags.put(DELIVERY_INVOICE_ENABLED, false);
+        flags.put(GROUPED_TRIP_PAYMENTS_ENABLED, false);
         for (TenantConf row : rows) {
             flags.put(row.getConfigKey(), "true".equalsIgnoreCase(String.valueOf(row.getConfigValue()).trim()));
         }

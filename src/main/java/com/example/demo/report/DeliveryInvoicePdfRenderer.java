@@ -248,6 +248,7 @@ public class DeliveryInvoicePdfRenderer {
         PdfPTable totals = new PdfPTable(new float[]{58f, 30f, 12f});
         totals.setWidthPercentage(100);
         addSummaryRow(totals, "Total Bill Amount", payload.totalBillAmount(), true);
+        addSummaryRow(totals, "Outstanding Balance", payload.outstandingBalance(), false);
         addSummaryRow(totals, "Any Deduction", payload.deduction(), false);
         addSummaryRow(totals, "UPI Received", payload.upiReceived(), false);
         addSummaryRow(totals, "Cash Received", payload.cashReceived(), false);
