@@ -306,12 +306,6 @@ public class DeliveryInvoiceService {
         BigDecimal amountReceived = upiReceived.add(cashReceived).add(otherReceived)
                 .setScale(2, RoundingMode.HALF_UP);
 
-        BigDecimal completedTripPayments = partyPayments.stream()
-                .filter(p -> "COMPLETED".equalsIgnoreCase(p.getStatus()))
-                .map(p -> p.getAmount() == null ? BigDecimal.ZERO : p.getAmount())
-                .reduce(BigDecimal.ZERO, BigDecimal::add)
-                .setScale(2, RoundingMode.HALF_UP);
-
         BigDecimal allOrdersTotal = sumForParty(
                 orderRepository.sumActiveOrderTotalsByPartyType(tenantId, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE),
                 party.getId());
@@ -323,7 +317,7 @@ public class DeliveryInvoiceService {
                 : BigDecimal.valueOf(party.getOutstanding()).setScale(2, RoundingMode.HALF_UP);
         BigDecimal liveDue = openingBalance.add(allOrdersTotal).subtract(allCompletedPayments);
 
-        BigDecimal outstandingBalance = liveDue.subtract(totalBillAmount).add(completedTripPayments)
+        BigDecimal outstandingBalance = amountReceived.add(liveDue).subtract(totalBillAmount)
                 .setScale(2, RoundingMode.HALF_UP);
         BigDecimal totalWithOutstanding = totalBillAmount.add(outstandingBalance).setScale(2, RoundingMode.HALF_UP);
 
