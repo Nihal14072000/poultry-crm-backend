@@ -19,12 +19,16 @@ public class BuyingPartyService extends CrudService<BuyingParty> {
     }
 
     @Transactional(readOnly = true)
-    public Page<BuyingParty> findPage(int page, int size) {
+    public Page<BuyingParty> findPage(int page, int size, String search) {
         var pageable = PageRequest.of(
                 Math.max(page, 0),
                 Math.min(Math.max(size, 1), 100),
                 Sort.by(Sort.Order.desc("createDate").nullsLast(), Sort.Order.desc("id")));
-        return repository.findByTenantIdAndIsActiveTrueAndIsDeletedFalse(
-                TenantContext.requireTenantId(), pageable);
+        long tenantId = TenantContext.requireTenantId();
+        String trimmed = search == null ? "" : search.trim();
+        if (trimmed.isEmpty()) {
+            return repository.findByTenantIdAndIsActiveTrueAndIsDeletedFalse(tenantId, pageable);
+        }
+        return repository.searchActiveByTenantId(tenantId, trimmed, pageable);
     }
 }
