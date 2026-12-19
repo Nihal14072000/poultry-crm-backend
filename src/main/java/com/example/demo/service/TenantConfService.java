@@ -17,6 +17,8 @@ import java.util.Map;
 public class TenantConfService {
     public static final String DELIVERY_INVOICE_ENABLED = "delivery_invoice_enabled";
     public static final String GROUPED_TRIP_PAYMENTS_ENABLED = "grouped_trip_payments_enabled";
+    public static final String LOGISTICS_TRIPS_ENABLED = "logistics_trips_enabled";
+    public static final String LAYER_FARM_ERP_ENABLED = "layer_farm_erp_enabled";
 
     private final TenantConfRepository repository;
 
@@ -32,7 +34,11 @@ public class TenantConfService {
         return repository.findByTenantIdAndConfigKey(tenantId, configKey)
                 .filter(c -> Boolean.TRUE.equals(c.getIsActive()))
                 .map(c -> "true".equalsIgnoreCase(String.valueOf(c.getConfigValue()).trim()))
-                .orElse(false);
+                .orElse(defaultForKey(configKey));
+    }
+
+    private boolean defaultForKey(String configKey) {
+        return LOGISTICS_TRIPS_ENABLED.equals(configKey);
     }
 
     @Transactional(readOnly = true)
@@ -55,6 +61,8 @@ public class TenantConfService {
         Map<String, Boolean> flags = new LinkedHashMap<>();
         flags.put(DELIVERY_INVOICE_ENABLED, false);
         flags.put(GROUPED_TRIP_PAYMENTS_ENABLED, false);
+        flags.put(LOGISTICS_TRIPS_ENABLED, true);
+        flags.put(LAYER_FARM_ERP_ENABLED, false);
         for (TenantConf row : rows) {
             flags.put(row.getConfigKey(), "true".equalsIgnoreCase(String.valueOf(row.getConfigValue()).trim()));
         }
