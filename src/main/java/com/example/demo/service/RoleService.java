@@ -18,7 +18,8 @@ import java.util.Optional;
 public class RoleService {
     private static final List<String> ADMIN_RESOURCES = List.of(
             "dashboard", "employees", "fleet", "vehicles", "trips", "finance",
-            "payments", "expenses", "deliveries", "suppliers", "vendor-destinations", "order-types", "users-roles"
+            "payments", "expenses", "deliveries", "suppliers", "vendor-destinations", "order-types", "users-roles",
+            "layer-erp"
     );
 
     private static final Map<String, List<String>> ADMIN_ACTIONS = Map.of(

@@ -15,9 +15,13 @@ import com.example.demo.service.EmployeeAccountService;
 import com.example.demo.service.EmployeeUserDetailsService;
 import com.example.demo.service.RoleService;
 import com.example.demo.service.SignupService;
+import com.example.demo.service.TenantConfService;
 import com.example.demo.repository.UserAccountRepository;
 import jakarta.validation.Valid;
 import java.security.Principal;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -47,6 +51,7 @@ public class AuthController {
     private final EmployeeRepository employees;
     private final TenantRepository tenants;
     private final RoleService roleService;
+    private final TenantConfService tenantConfService;
 
     public AuthController(
             SignupService signupService,
@@ -55,7 +60,8 @@ public class AuthController {
             UserAccountRepository accounts,
             EmployeeRepository employees,
             TenantRepository tenants,
-            RoleService roleService
+            RoleService roleService,
+            TenantConfService tenantConfService
     ) {
         this.signupService = signupService;
         this.employeeAccountService = employeeAccountService;
@@ -64,6 +70,7 @@ public class AuthController {
         this.employees = employees;
         this.tenants = tenants;
         this.roleService = roleService;
+        this.tenantConfService = tenantConfService;
     }
 
     @PostMapping("/signup")
@@ -94,14 +101,28 @@ public class AuthController {
         String tenantName = tenants.findById(tenantId).map(Tenant::getName).orElse("");
         Role dbRole = roleService.resolveRole(account, employee).orElse(null);
         if (dbRole != null) {
+            List<String> resources = new ArrayList<>(dbRole.getResources());
+            Map<String, List<String>> actions = new LinkedHashMap<>(dbRole.getActions());
+            if ("Organization Admin".equalsIgnoreCase(dbRole.getName())
+                    && tenantConfService.isFeatureEnabled(tenantId, TenantConfService.LAYER_FARM_ERP_ENABLED)
+                    && !resources.contains("layer-erp")) {
+                resources.add("layer-erp");
+                for (String act : List.of("create", "update", "delete", "transition", "approve", "export", "manage")) {
+                    List<String> granted = new ArrayList<>(actions.getOrDefault(act, List.of()));
+                    if (!granted.contains("layer-erp")) {
+                        granted.add("layer-erp");
+                    }
+                    actions.put(act, granted);
+                }
+            }
             return Map.of(
                     "id", resolvedId,
                     "name", displayName,
                     "username", account.getUsername(),
                     "tenantName", tenantName,
                     "role", dbRole.getName(),
-                    "resources", dbRole.getResources(),
-                    "actions", dbRole.getActions()
+                    "resources", resources,
+                    "actions", actions
             );
         }
         return Map.of(
