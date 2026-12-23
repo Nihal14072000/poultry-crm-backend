@@ -115,6 +115,7 @@ class PartyLedgerReportServiceTest {
                 List.of(
                         new LedgerRow(
                                 LocalDate.of(2026, 11, 2),
+                                "Broiler",
                                 220,
                                 new BigDecimal("527.500"),
                                 new BigDecimal("53805.00"),
@@ -127,6 +128,7 @@ class PartyLedgerReportServiceTest {
                         ),
                         new LedgerRow(
                                 LocalDate.of(2026, 11, 6),
+                                null,
                                 null,
                                 null,
                                 null,
