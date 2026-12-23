@@ -23,6 +23,8 @@ public class Trip extends TenantEntity implements AuditableRecord {
     private Integer tripId;
     @Column(name = "trip_number", length = 50)
     private String tripNumber;
+    @Column(name = "trip_type", length = 20)
+    private String tripType = "STANDARD";
     @Column(name = "vehicle_id")
     private Integer vehicleId;
     @Column(name = "driver_id")

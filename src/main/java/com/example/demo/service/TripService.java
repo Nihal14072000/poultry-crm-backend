@@ -27,6 +27,8 @@ import java.util.Optional;
 public class TripService extends CrudService<Trip> {
     private static final String BUYING_PARTY_TYPE = "B";
     private static final String SELLING_PARTY_TYPE = "S";
+    private static final String TRIP_TYPE_STANDARD = "STANDARD";
+    private static final String TRIP_TYPE_OPEN = "OPEN";
 
     private final TripRepository tripRepository;
     private final TripSequenceRepository tripSequenceRepository;
@@ -40,6 +42,8 @@ public class TripService extends CrudService<Trip> {
     private final PartyOrderRelationService partyOrderRelationService;
     private final PaymentService paymentService;
     private final ExpensesService expensesService;
+    private final TenantConfService tenantConfService;
+    private final OpenTripSyncService openTripSyncService;
 
     public TripService(
             TripRepository repository,
@@ -53,7 +57,9 @@ public class TripService extends CrudService<Trip> {
             TripPartyRelationService tripPartyRelationService,
             PartyOrderRelationService partyOrderRelationService,
             PaymentService paymentService,
-            ExpensesService expensesService
+            ExpensesService expensesService,
+            TenantConfService tenantConfService,
+            OpenTripSyncService openTripSyncService
     ) {
         super(repository, Trip::setTripId);
         this.tripRepository = repository;
@@ -68,6 +74,8 @@ public class TripService extends CrudService<Trip> {
         this.partyOrderRelationService = partyOrderRelationService;
         this.paymentService = paymentService;
         this.expensesService = expensesService;
+        this.tenantConfService = tenantConfService;
+        this.openTripSyncService = openTripSyncService;
     }
 
     @Transactional(readOnly = true)
@@ -116,7 +124,15 @@ public class TripService extends CrudService<Trip> {
     @Transactional
     public TripRetrieveResponse createTrip(TripRetrieveResponse request) {
         long tenantId = com.example.demo.security.TenantContext.requireTenantId();
+        String tripType = normalizeTripType(request.getTripType());
+        if (TRIP_TYPE_OPEN.equals(tripType)) {
+            tenantConfService.requireFeatureEnabled(TenantConfService.OPEN_TRIPS_ENABLED);
+        }
         Trip trip = toTrip(request);
+        trip.setTripType(tripType);
+        if (TRIP_TYPE_OPEN.equals(tripType)) {
+            trip.setStatus("Completed");
+        }
         trip.setTenantId(tenantId);
         if (trip.getTripNumber() == null || trip.getTripNumber().isBlank()) {
             trip.setTripNumber(nextTripNumber(tenantId));
@@ -124,6 +140,9 @@ public class TripService extends CrudService<Trip> {
         AuditSupport.markCreated(trip);
         trip = tripRepository.save(trip);
         saveParties(trip.getTripId(), request, false);
+        if (TRIP_TYPE_OPEN.equals(tripType)) {
+            openTripSyncService.syncFromPlannedTrip(trip.getTripId(), request, tenantId);
+        }
         saveFinanceDetails(trip.getTripId(), request);
         return toResponse(trip);
     }
@@ -165,9 +184,19 @@ public class TripService extends CrudService<Trip> {
             return Optional.empty();
         }
 
+        String requestedType = request.getTripType() == null || request.getTripType().isBlank()
+                ? normalizeTripType(existingTrip.getTripType())
+                : normalizeTripType(request.getTripType());
+        boolean isOpenTrip = TRIP_TYPE_OPEN.equals(requestedType);
+        boolean isPartyEdit = request.getBuyingParties() != null || request.getSellingParties() != null;
+        if (isOpenTrip) {
+            tenantConfService.requireFeatureEnabled(TenantConfService.OPEN_TRIPS_ENABLED);
+        }
+
         Trip changes = toTrip(request);
         // Apply the request to the managed entity so legacy columns and audit
         // metadata not represented by this API are not nulled during an update.
+        existingTrip.setTripType(requestedType);
         existingTrip.setVehicleId(changes.getVehicleId());
         existingTrip.setDriverId(changes.getDriverId());
         existingTrip.setSupervisorId(changes.getSupervisorId());
@@ -176,7 +205,7 @@ public class TripService extends CrudService<Trip> {
         existingTrip.setDate(changes.getDate());
         existingTrip.setPickupId(changes.getPickupId());
         existingTrip.setDropId(changes.getDropId());
-        existingTrip.setStatus(changes.getStatus());
+        existingTrip.setStatus(isOpenTrip && isPartyEdit ? "Completed" : changes.getStatus());
         if (changes.getTripNumber() != null && !changes.getTripNumber().isBlank()) {
             existingTrip.setTripNumber(changes.getTripNumber().trim());
         } else if (existingTrip.getTripNumber() == null || existingTrip.getTripNumber().isBlank()) {
@@ -185,6 +214,9 @@ public class TripService extends CrudService<Trip> {
         AuditSupport.markUpdated(existingTrip, existingTrip);
         Trip savedTrip = tripRepository.save(existingTrip);
         saveParties(tripId, request, true);
+        if (isOpenTrip && isPartyEdit) {
+            openTripSyncService.syncFromPlannedTrip(tripId, request, tenantId);
+        }
         return Optional.of(toResponse(savedTrip));
     }
 
@@ -222,7 +254,14 @@ public class TripService extends CrudService<Trip> {
         trip.setPickupId(request.getPickupId());
         trip.setDropId(request.getDropId());
         trip.setStatus(request.getStatus());
+        trip.setTripType(normalizeTripType(request.getTripType()));
         return trip;
+    }
+
+    private String normalizeTripType(String value) {
+        return value != null && TRIP_TYPE_OPEN.equalsIgnoreCase(value.trim())
+                ? TRIP_TYPE_OPEN
+                : TRIP_TYPE_STANDARD;
     }
 
     private void saveParties(Integer tripId, TripRetrieveResponse request, boolean replaceExistingOrders) {
@@ -230,6 +269,7 @@ public class TripService extends CrudService<Trip> {
                 : request.getBuyingParties().stream()
                         .map(partyRequest -> {
                             BuyingParty party = saveBuyingParty(partyRequest);
+                            partyRequest.setId(party.getId());
                             savePartyOrders(
                                     tripId, party.getId(), partyRequest.getOrder(),
                                     BUYING_PARTY_TYPE, replaceExistingOrders);
@@ -240,6 +280,7 @@ public class TripService extends CrudService<Trip> {
                 : request.getSellingParties().stream()
                         .map(partyRequest -> {
                             SellingParty party = saveSellingParty(partyRequest);
+                            partyRequest.setId(party.getId());
                             savePartyOrders(
                                     tripId, party.getId(), partyRequest.getOrder(),
                                     SELLING_PARTY_TYPE, replaceExistingOrders);
@@ -345,6 +386,7 @@ public class TripService extends CrudService<Trip> {
         return TripRetrieveResponse.builder()
                 .tripId(trip.getTripId())
                 .tripNumber(trip.getTripNumber())
+                .tripType(normalizeTripType(trip.getTripType()))
                 .vehicle(trip.getVehicleId() == null ? null : vehicleService.findById(trip.getVehicleId()).orElse(null))
                 .driver(trip.getDriverId() == null ? null : driverService.findById(trip.getDriverId()).orElse(null))
                 .supervisor(trip.getSupervisorId() == null ? null : supervisorService.findById(trip.getSupervisorId()).orElse(null))
