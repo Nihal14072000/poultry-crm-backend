@@ -6,8 +6,12 @@ import com.example.demo.dto.PartyMergeDtos.PartyMergePreviewResponse;
 import com.example.demo.dto.PartyMergeDtos.PartyMergeRequest;
 import com.example.demo.entity.BuyingParty;
 import com.example.demo.service.BuyingPartyService;
+import com.example.demo.service.PartyLedgerReportService;
 import com.example.demo.service.PartyMergeService;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -19,6 +23,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.time.LocalDate;
 import java.util.List;
 
 @RestController
@@ -26,10 +31,16 @@ import java.util.List;
 public class BuyingPartyController {
     private final BuyingPartyService service;
     private final PartyMergeService partyMergeService;
+    private final PartyLedgerReportService partyLedgerReportService;
 
-    public BuyingPartyController(BuyingPartyService service, PartyMergeService partyMergeService) {
+    public BuyingPartyController(
+            BuyingPartyService service,
+            PartyMergeService partyMergeService,
+            PartyLedgerReportService partyLedgerReportService
+    ) {
         this.service = service;
         this.partyMergeService = partyMergeService;
+        this.partyLedgerReportService = partyLedgerReportService;
     }
 
     @GetMapping
@@ -84,5 +95,20 @@ public class BuyingPartyController {
     @PostMapping("/merge")
     public PartyMergeExecuteResponse merge(@RequestBody PartyMergeRequest request) {
         return partyMergeService.mergeBuyingParties(request);
+    }
+
+    @GetMapping("/{id}/ledger/pdf")
+    public ResponseEntity<byte[]> ledgerPdf(
+            @PathVariable Integer id,
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate
+    ) {
+        byte[] pdf = partyLedgerReportService.generateBuyingPartyLedgerPdf(id, fromDate, toDate);
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.inline()
+                .filename("supplier-ledger-" + id + ".pdf")
+                .build());
+        return new ResponseEntity<>(pdf, headers, HttpStatus.OK);
     }
 }
