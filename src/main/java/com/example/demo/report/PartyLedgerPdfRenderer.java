@@ -262,7 +262,7 @@ public class PartyLedgerPdfRenderer {
 
     private void addOutstandingRow(PdfPTable table, LedgerReportPayload payload) {
         PdfPCell labelCell = styledCell("Outstanding", CELL_BOLD_FONT, Element.ALIGN_CENTER, SUMMARY_BLUE);
-        labelCell.setColspan(5);
+        labelCell.setColspan(6);
         table.addCell(labelCell);
 
         table.addCell(styledCell(formatIndian(payload.outstanding(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
