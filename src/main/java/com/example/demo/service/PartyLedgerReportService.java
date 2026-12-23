@@ -145,23 +145,27 @@ public class PartyLedgerReportService {
         List<LedgerRow> rows = new ArrayList<>(rawTxs.size());
         for (RawTx tx : rawTxs) {
             if (tx.sortKind() == 0) {
-                int birds = tx.birds() == null ? 0 : tx.birds();
-                BigDecimal qty = (tx.quantity() == null ? BigDecimal.ZERO : tx.quantity()).setScale(3, RoundingMode.HALF_UP);
+                int itemQty = tx.itemQty() == null ? 0 : tx.itemQty();
+                boolean broiler = tx.itemType() != null && "broiler".equalsIgnoreCase(tx.itemType().trim());
+                BigDecimal weight = broiler && tx.weight() != null
+                        ? tx.weight().setScale(3, RoundingMode.HALF_UP) : null;
                 BigDecimal amount = (tx.amount() == null ? BigDecimal.ZERO : tx.amount()).setScale(2, RoundingMode.HALF_UP);
-                BigDecimal avgWt = birds > 0
-                        ? qty.divide(BigDecimal.valueOf(birds), 3, RoundingMode.HALF_UP)
-                        : null;
+                BigDecimal avgWt = broiler && itemQty > 0 && weight != null
+                        ? weight.divide(BigDecimal.valueOf(itemQty), 3, RoundingMode.HALF_UP) : null;
 
                 running = running.add(amount).setScale(2, RoundingMode.HALF_UP);
-                totalBirds += birds;
-                totalQuantity = totalQuantity.add(qty);
+                if (broiler) {
+                    totalBirds += itemQty;
+                    if (weight != null) totalQuantity = totalQuantity.add(weight);
+                }
                 totalItemAmount = totalItemAmount.add(amount);
                 periodDebit = periodDebit.add(amount);
 
                 rows.add(new LedgerRow(
                         tx.date(),
-                        birds,
-                        qty,
+                        tx.itemType(),
+                        tx.itemQty(),
+                        weight,
                         amount,
                         avgWt,
                         amount,
@@ -177,6 +181,7 @@ public class PartyLedgerReportService {
 
                 rows.add(new LedgerRow(
                         tx.date(),
+                        null,
                         null,
                         null,
                         null,
@@ -284,8 +289,9 @@ public class PartyLedgerReportService {
                 select
                     coalesce(t."date", cast(o.createdate as date)) as tx_date,
                     o.id as tx_id,
-                    o.qty as birds,
-                    o.weight as quantity,
+                    ot.name as item_type,
+                    o.qty as item_qty,
+                    o.weight as weight,
                     coalesce(o.total, coalesce(o.weight, 0) * coalesce(o.rate, 0)) as amount,
                     coalesce(nullif(btrim(v.veh_number), ''), nullif(btrim(v.registration_no), ''), '') as vehicle_no
                 from (
@@ -308,6 +314,9 @@ public class PartyLedgerReportService {
                 left join demo.vehicle v
                   on v.id = t.vehicle_id
                  and v.tenant_id = :tenantId
+                left join demo.order_type ot
+                  on ot.id = o.order_type_id
+                 and ot.tenant_id = :tenantId
                 where (t.trip_id is null or coalesce(t.status, '') <> 'Deleted')
                   and coalesce(t."date", cast(o.createdate as date)) between :fromDate and :toDate
                 order by tx_date asc, o.id asc
@@ -323,8 +332,9 @@ public class PartyLedgerReportService {
                             d != null ? d.toLocalDate() : fromDate,
                             0,
                             rs.getInt("tx_id"),
-                            (Integer) rs.getObject("birds"),
-                            rs.getBigDecimal("quantity"),
+                            rs.getString("item_type"),
+                            (Integer) rs.getObject("item_qty"),
+                            rs.getBigDecimal("weight"),
                             rs.getBigDecimal("amount"),
                             rs.getString("vehicle_no"),
                             ""
@@ -364,6 +374,7 @@ public class PartyLedgerReportService {
                             rs.getInt("tx_id"),
                             null,
                             null,
+                            null,
                             rs.getBigDecimal("amount"),
                             rs.getString("vehicle_no"),
                             rs.getString("payment_reference")
@@ -387,8 +398,9 @@ public class PartyLedgerReportService {
             LocalDate date,
             int sortKind,
             int id,
-            Integer birds,
-            BigDecimal quantity,
+            String itemType,
+            Integer itemQty,
+            BigDecimal weight,
             BigDecimal amount,
             String vehicleNo,
             String paymentReference
