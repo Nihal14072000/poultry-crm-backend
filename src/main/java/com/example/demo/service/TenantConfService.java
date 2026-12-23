@@ -20,6 +20,7 @@ public class TenantConfService {
     public static final String LOGISTICS_TRIPS_ENABLED = "logistics_trips_enabled";
     public static final String LAYER_FARM_ERP_ENABLED = "layer_farm_erp_enabled";
     public static final String OPEN_TRIPS_ENABLED = "open_trips_enabled";
+    public static final String PARTY_MERGE_ENABLED = "party_merge_enabled";
 
     private final TenantConfRepository repository;
 
@@ -65,6 +66,7 @@ public class TenantConfService {
         flags.put(LOGISTICS_TRIPS_ENABLED, true);
         flags.put(LAYER_FARM_ERP_ENABLED, false);
         flags.put(OPEN_TRIPS_ENABLED, false);
+        flags.put(PARTY_MERGE_ENABLED, false);
         for (TenantConf row : rows) {
             flags.put(row.getConfigKey(), "true".equalsIgnoreCase(String.valueOf(row.getConfigValue()).trim()));
         }

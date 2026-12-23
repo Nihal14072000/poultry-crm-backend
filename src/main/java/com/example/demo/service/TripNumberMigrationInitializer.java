@@ -33,6 +33,8 @@ public class TripNumberMigrationInitializer implements ApplicationRunner {
 
         jdbcTemplate.execute("ALTER TABLE demo.trip ADD COLUMN IF NOT EXISTS trip_number VARCHAR(50)");
         jdbcTemplate.execute("ALTER TABLE demo.trip ADD COLUMN IF NOT EXISTS trip_type VARCHAR(20) DEFAULT 'STANDARD'");
+        jdbcTemplate.execute("ALTER TABLE demo.buying_party ADD COLUMN IF NOT EXISTS merged_into_party_id INT4");
+        jdbcTemplate.execute("ALTER TABLE demo.selling_party ADD COLUMN IF NOT EXISTS merged_into_party_id INT4");
         jdbcTemplate.execute("ALTER TABLE demo.mortality ADD COLUMN IF NOT EXISTS image_path VARCHAR(512)");
         jdbcTemplate.execute("ALTER TABLE demo.mortality ADD COLUMN IF NOT EXISTS weight NUMERIC(12,2)");
         jdbcTemplate.execute("""

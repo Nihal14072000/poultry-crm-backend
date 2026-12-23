@@ -1,8 +1,12 @@
 package com.example.demo.controller;
 
 import com.example.demo.dto.PagedResponse;
+import com.example.demo.dto.PartyMergeDtos.PartyMergeExecuteResponse;
+import com.example.demo.dto.PartyMergeDtos.PartyMergePreviewResponse;
+import com.example.demo.dto.PartyMergeDtos.PartyMergeRequest;
 import com.example.demo.entity.BuyingParty;
 import com.example.demo.service.BuyingPartyService;
+import com.example.demo.service.PartyMergeService;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -21,9 +25,11 @@ import java.util.List;
 @RequestMapping("/api/buying-parties")
 public class BuyingPartyController {
     private final BuyingPartyService service;
+    private final PartyMergeService partyMergeService;
 
-    public BuyingPartyController(BuyingPartyService service) {
+    public BuyingPartyController(BuyingPartyService service, PartyMergeService partyMergeService) {
         this.service = service;
+        this.partyMergeService = partyMergeService;
     }
 
     @GetMapping
@@ -68,5 +74,15 @@ public class BuyingPartyController {
             return ResponseEntity.notFound().build();
         }
         return ResponseEntity.noContent().build();
+    }
+
+    @PostMapping("/merge/preview")
+    public PartyMergePreviewResponse previewMerge(@RequestBody PartyMergeRequest request) {
+        return partyMergeService.previewBuyingMerge(request);
+    }
+
+    @PostMapping("/merge")
+    public PartyMergeExecuteResponse merge(@RequestBody PartyMergeRequest request) {
+        return partyMergeService.mergeBuyingParties(request);
     }
 }

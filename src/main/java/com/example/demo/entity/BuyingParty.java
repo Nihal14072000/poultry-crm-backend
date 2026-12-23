@@ -41,6 +41,8 @@ public class BuyingParty extends TenantEntity implements ActiveRecord, Auditable
     private Integer updatedBy;
     @Column(name = "outstanding")
     private Integer outstanding;
+    @Column(name = "merged_into_party_id")
+    private Integer mergedIntoPartyId;
 
     @Override
     public LocalDateTime getCreatedAtForSort() {
