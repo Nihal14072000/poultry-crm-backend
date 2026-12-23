@@ -62,7 +62,7 @@ class FinanceServiceTest {
         var payment = new Payment(); payment.setPaymentType("SELLER_PAYOUT"); payment.setBuyingPartyId(2); payment.setAmount(BigDecimal.ONE); payment.setStatus("COMPLETED");
         var expense = new Expenses(); expense.setAmount(BigDecimal.ONE); expense.setExpenseDate(java.time.LocalDate.now()); expense.setCategory("Fuel");
         var request = new TripRetrieveResponse(); request.setPayments(java.util.List.of(payment)); request.setExpenses(java.util.List.of(expense));
-        var service = new TripService(tripRepository, mock(com.example.demo.repository.TripSequenceRepository.class), mock(VehicleService.class), mock(DriverService.class), mock(SupervisorService.class), mock(EmployeeService.class), mock(BuyingPartyService.class), mock(SellingPartyService.class), relations, mock(PartyOrderRelationService.class), paymentService, expensesService);
+        var service = new TripService(tripRepository, mock(com.example.demo.repository.TripSequenceRepository.class), mock(VehicleService.class), mock(DriverService.class), mock(SupervisorService.class), mock(EmployeeService.class), mock(BuyingPartyService.class), mock(SellingPartyService.class), relations, mock(PartyOrderRelationService.class), paymentService, expensesService, mock(TenantConfService.class), mock(OpenTripSyncService.class));
 
         service.createTrip(request);
 
@@ -97,7 +97,9 @@ class FinanceServiceTest {
                 tripRelations,
                 partyOrderRelations,
                 mock(PaymentService.class),
-                mock(ExpensesService.class));
+                mock(ExpensesService.class),
+                mock(TenantConfService.class),
+                mock(OpenTripSyncService.class));
 
         service.createTrip(request);
 
@@ -131,7 +133,9 @@ class FinanceServiceTest {
                 tripRelations,
                 partyOrderRelations,
                 mock(PaymentService.class),
-                mock(ExpensesService.class));
+                mock(ExpensesService.class),
+                mock(TenantConfService.class),
+                mock(OpenTripSyncService.class));
 
         service.retrieve(7);
 

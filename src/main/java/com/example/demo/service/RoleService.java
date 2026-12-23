@@ -70,6 +70,15 @@ public class RoleService {
         ensureRoleIncludes(bookerRole,
                 List.of("suppliers", "vendor-destinations"),
                 Map.of("create", List.of("suppliers", "vendor-destinations")));
+        roles.findByTenantIdAndNameIgnoreCase(tenantId, "Sales Manager").ifPresent(salesManager ->
+                ensureRoleIncludes(salesManager,
+                        List.of("trips", "deliveries", "vehicles", "payments", "expenses", "employees",
+                                "suppliers", "vendor-destinations"),
+                        Map.of(
+                                "create", List.of("trips", "payments", "expenses", "suppliers", "vendor-destinations"),
+                                "update", List.of("trips", "deliveries", "payments", "expenses"),
+                                "transition", List.of("trips", "deliveries")
+                        )));
         return adminRole;
     }
 

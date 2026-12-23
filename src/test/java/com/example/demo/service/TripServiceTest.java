@@ -68,6 +68,8 @@ class TripServiceTest {
                 mock(TripPartyRelationService.class),
                 partyOrderRelationService,
                 paymentService,
-                expensesService);
+                expensesService,
+                mock(TenantConfService.class),
+                mock(OpenTripSyncService.class));
     }
 }
