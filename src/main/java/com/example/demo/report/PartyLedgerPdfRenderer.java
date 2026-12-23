@@ -43,8 +43,9 @@ public class PartyLedgerPdfRenderer {
 
     public record LedgerRow(
             LocalDate date,
-            Integer birds,
-            BigDecimal quantity,
+            String itemType,
+            Integer itemQty,
+            BigDecimal weight,
             BigDecimal itemAmount,
             BigDecimal avgWeight,
             BigDecimal debit,
@@ -85,9 +86,9 @@ public class PartyLedgerPdfRenderer {
             PdfWriter.getInstance(doc, out);
             doc.open();
 
-            PdfPTable table = new PdfPTable(10);
+            PdfPTable table = new PdfPTable(11);
             table.setWidthPercentage(100);
-            table.setWidths(new float[]{9f, 6.5f, 9f, 10.5f, 8f, 10.5f, 10.5f, 11f, 12f, 13f});
+            table.setWidths(new float[]{8f, 10f, 6.5f, 8f, 9f, 7f, 9f, 9f, 10f, 10f, 13f});
 
             addCompanyBannerRow(table, payload);
             addTitleBannerRow(table, payload);
@@ -186,7 +187,7 @@ public class PartyLedgerPdfRenderer {
 
     private void addColumnHeadersRow(PdfPTable table, LedgerReportPayload payload) {
         String[] headers = {
-                "Date", "Birds", "Quantity", "Item Amount", "Avg Weight",
+                "Date", "Item Type", "Item Qty", "Weight", "Item Amount", "Avg Weight",
                 payload.debitColumnLabel(), "Payment", "Balance", "Vehicle No.", "Payment Reference"
         };
         for (String h : headers) {
@@ -203,7 +204,7 @@ public class PartyLedgerPdfRenderer {
 
     private void addPreviousBalanceRow(PdfPTable table, LedgerReportPayload payload) {
         PdfPCell labelCell = styledCell("Previous Balance", CELL_BOLD_FONT, Element.ALIGN_CENTER, Color.WHITE);
-        labelCell.setColspan(5);
+        labelCell.setColspan(6);
         table.addCell(labelCell);
 
         String prevDrText = payload.previousDebit().compareTo(BigDecimal.ZERO) > 0
@@ -221,8 +222,9 @@ public class PartyLedgerPdfRenderer {
 
     private void addDataRow(PdfPTable table, LedgerRow row) {
         table.addCell(styledCell(row.date() != null ? row.date().format(DATE_FMT) : "", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
-        table.addCell(styledCell(row.birds() != null ? formatInteger(row.birds()) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
-        table.addCell(styledCell(row.quantity() != null ? formatIndian(row.quantity(), 3) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
+        table.addCell(styledCell(row.itemType() != null ? row.itemType() : "", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
+        table.addCell(styledCell(row.itemQty() != null ? formatInteger(row.itemQty()) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
+        table.addCell(styledCell(row.weight() != null ? formatIndian(row.weight(), 3) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.itemAmount() != null ? formatIndian(row.itemAmount(), 2) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.avgWeight() != null ? formatIndian(row.avgWeight(), 3) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.debit() != null ? formatIndian(row.debit(), 2) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
@@ -234,7 +236,8 @@ public class PartyLedgerPdfRenderer {
 
     private void addPeriodTotalsRow(PdfPTable table, LedgerReportPayload payload) {
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
-        table.addCell(styledCell(formatInteger(payload.totalBirds()), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
+        table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
+        table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell(formatIndian(payload.totalQuantity(), 3), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell(formatIndian(payload.totalItemAmount(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell(formatIndian(payload.weightedAvgWeight(), 3), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
@@ -247,7 +250,7 @@ public class PartyLedgerPdfRenderer {
 
     private void addClosingTotalRow(PdfPTable table, LedgerReportPayload payload) {
         PdfPCell labelCell = styledCell("Closing Total", CELL_BOLD_FONT, Element.ALIGN_CENTER, HEADER_BLUE);
-        labelCell.setColspan(5);
+        labelCell.setColspan(6);
         table.addCell(labelCell);
 
         table.addCell(styledCell(formatIndian(payload.closingDebit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, HEADER_BLUE));
