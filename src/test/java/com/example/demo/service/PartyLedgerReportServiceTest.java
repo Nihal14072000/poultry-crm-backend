@@ -154,4 +154,61 @@ class PartyLedgerReportServiceTest {
         String header = new String(pdfBytes, 0, 5, StandardCharsets.US_ASCII);
         assertEquals("%PDF-", header);
     }
+
+    @Test
+    void rendersSupplierLedgerPdfWithPaymentBeforePurchaseColumns() {
+        LedgerReportPayload supplierPayload = new LedgerReportPayload(
+                "EasyLedger Operations",
+                "",
+                null,
+                "Supplier Ledger Report",
+                "Supplier",
+                "Purchase",
+                "Prime Farms",
+                LocalDate.of(2026, 12, 1),
+                LocalDate.of(2026, 12, 24),
+                new BigDecimal("1000.00"),
+                BigDecimal.ZERO,
+                new BigDecimal("1000.00"),
+                List.of(
+                        new LedgerRow(
+                                LocalDate.of(2026, 12, 5),
+                                100,
+                                new BigDecimal("210.000"),
+                                new BigDecimal("21000.00"),
+                                new BigDecimal("2.100"),
+                                new BigDecimal("21000.00"),
+                                null,
+                                new BigDecimal("22000.00"),
+                                "KA484128",
+                                ""
+                        ),
+                        new LedgerRow(
+                                LocalDate.of(2026, 12, 6),
+                                null,
+                                null,
+                                null,
+                                null,
+                                null,
+                                new BigDecimal("12000.00"),
+                                new BigDecimal("10000.00"),
+                                "",
+                                "UTR-123"
+                        )
+                ),
+                100,
+                new BigDecimal("210.000"),
+                new BigDecimal("21000.00"),
+                new BigDecimal("2.100"),
+                new BigDecimal("21000.00"),
+                new BigDecimal("12000.00"),
+                new BigDecimal("22000.00"),
+                new BigDecimal("12000.00"),
+                new BigDecimal("10000.00")
+        );
+
+        byte[] pdfBytes = renderer.render(supplierPayload);
+        assertTrue(pdfBytes.length > 500);
+        assertEquals("%PDF-", new String(pdfBytes, 0, 5, StandardCharsets.US_ASCII));
+    }
 }

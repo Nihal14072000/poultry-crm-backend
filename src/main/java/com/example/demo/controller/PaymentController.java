@@ -59,9 +59,10 @@ public class PaymentController {
             @RequestParam(required = false) String status,
             @RequestParam(required = false) String paymentType,
             @RequestParam(required = false) Integer partyId,
+            @RequestParam(required = false) String partyTyp,
             @RequestParam(required = false) String query
     ) {
-        return service.retrievePaged(page, size, tripId, status, paymentType, partyId, query);
+        return service.retrievePaged(page, size, tripId, status, paymentType, partyId, partyTyp, query);
     }
 
     @GetMapping("/party/sum")

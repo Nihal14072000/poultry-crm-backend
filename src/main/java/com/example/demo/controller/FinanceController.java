@@ -3,12 +3,21 @@ package com.example.demo.controller;
 import com.example.demo.dto.FinanceSummaryResponse;
 import com.example.demo.dto.FinanceSettlementWriteRequest;
 import com.example.demo.dto.FinanceAllocationWriteRequest;
+import com.example.demo.dto.PagedResponse;
 import com.example.demo.entity.FinanceOrderSettlement;
 import com.example.demo.entity.FinancePaymentAllocation;
 import com.example.demo.service.FinanceService;
+import com.example.demo.service.TradeRegisterService;
+import com.example.demo.service.TradeRegisterService.TradeRegisterPageResponse;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
+import java.io.IOException;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -16,7 +25,12 @@ import java.util.Map;
 @RequestMapping("/api/finance")
 public class FinanceController {
     private final FinanceService service;
-    public FinanceController(FinanceService service) { this.service = service; }
+    private final TradeRegisterService tradeRegisterService;
+
+    public FinanceController(FinanceService service, TradeRegisterService tradeRegisterService) {
+        this.service = service;
+        this.tradeRegisterService = tradeRegisterService;
+    }
 
     @GetMapping("/settlements")
     public List<FinanceOrderSettlement> settlements() { return service.settlements(); }
@@ -74,5 +88,49 @@ public class FinanceController {
             @RequestParam(required = false) Integer buyingPartyId,
             @RequestParam(required = false) Integer sellingPartyId) {
         return service.summary(buyingPartyId, sellingPartyId);
+    }
+
+    @GetMapping("/sales-register")
+    public TradeRegisterPageResponse salesRegister(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate) {
+        return tradeRegisterService.salesRegister(page, size, fromDate, toDate);
+    }
+
+    @GetMapping("/purchase-register")
+    public TradeRegisterPageResponse purchaseRegister(
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "10") int size,
+            @RequestParam(required = false) LocalDate fromDate,
+            @RequestParam(required = false) LocalDate toDate) {
+        return tradeRegisterService.purchaseRegister(page, size, fromDate, toDate);
+    }
+
+    @GetMapping(value = "/sales-register/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public void salesRegisterPdf(
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            HttpServletResponse response) throws IOException {
+        preparePdfResponse(response, "sales-register-" + fromDate + "-to-" + toDate + ".pdf");
+        tradeRegisterService.streamSalesRegisterPdf(fromDate, toDate, response.getOutputStream());
+    }
+
+    @GetMapping(value = "/purchase-register/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public void purchaseRegisterPdf(
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            HttpServletResponse response) throws IOException {
+        preparePdfResponse(response, "purchase-register-" + fromDate + "-to-" + toDate + ".pdf");
+        tradeRegisterService.streamPurchaseRegisterPdf(fromDate, toDate, response.getOutputStream());
+    }
+
+    private static void preparePdfResponse(HttpServletResponse response, String filename) {
+        response.setContentType(MediaType.APPLICATION_PDF_VALUE);
+        response.setHeader(
+                HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.inline().filename(filename).build().toString()
+        );
     }
 }
