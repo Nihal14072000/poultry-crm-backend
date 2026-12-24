@@ -10,10 +10,12 @@ import com.lowagie.text.Phrase;
 import com.lowagie.text.pdf.PdfPCell;
 import com.lowagie.text.pdf.PdfPTable;
 import com.lowagie.text.pdf.PdfWriter;
+import org.springframework.core.io.ClassPathResource;
 import org.springframework.stereotype.Component;
 
 import java.awt.Color;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.nio.file.Files;
@@ -94,13 +96,14 @@ public class PartyLedgerPdfRenderer {
             addColumnHeadersRow(table, payload);
             table.setHeaderRows(3);
 
-            addPreviousBalanceRow(table, payload);
+            boolean swapCols = isSupplierReport(payload);
+            addPreviousBalanceRow(table, payload, swapCols);
             for (LedgerRow row : payload.rows()) {
-                addDataRow(table, row);
+                addDataRow(table, row, swapCols);
             }
-            addPeriodTotalsRow(table, payload);
-            addClosingTotalRow(table, payload);
-            addOutstandingRow(table, payload);
+            addPeriodTotalsRow(table, payload, swapCols);
+            addClosingTotalRow(table, payload, swapCols);
+            addOutstandingRow(table, payload, swapCols);
 
             doc.add(table);
             doc.close();
@@ -121,6 +124,9 @@ public class PartyLedgerPdfRenderer {
 
         Image logo = tryLoadLogo(payload.companyLogoPath());
         if (logo != null) {
+            if (payload.companyLogoPath() == null || payload.companyLogoPath().isBlank()) {
+                logoCell.setBackgroundColor(new Color(22, 42, 33));
+            }
             logo.scaleToFit(170, 56);
             logo.setAlignment(Element.ALIGN_CENTER);
             logoCell.addElement(logo);
@@ -185,9 +191,12 @@ public class PartyLedgerPdfRenderer {
     }
 
     private void addColumnHeadersRow(PdfPTable table, LedgerReportPayload payload) {
+        boolean swap = isSupplierReport(payload);
+        String col6 = swap ? "Payment" : payload.debitColumnLabel();
+        String col7 = swap ? payload.debitColumnLabel() : "Payment";
         String[] headers = {
                 "Date", "Birds", "Quantity", "Item Amount", "Avg Weight",
-                payload.debitColumnLabel(), "Payment", "Balance", "Vehicle No.", "Payment Reference"
+                col6, col7, "Balance", "Vehicle No.", "Payment Reference"
         };
         for (String h : headers) {
             PdfPCell cell = new PdfPCell(new Phrase(h, COL_HEADER_FONT));
@@ -201,7 +210,7 @@ public class PartyLedgerPdfRenderer {
         }
     }
 
-    private void addPreviousBalanceRow(PdfPTable table, LedgerReportPayload payload) {
+    private void addPreviousBalanceRow(PdfPTable table, LedgerReportPayload payload, boolean swap) {
         PdfPCell labelCell = styledCell("Previous Balance", CELL_BOLD_FONT, Element.ALIGN_CENTER, Color.WHITE);
         labelCell.setColspan(5);
         table.addCell(labelCell);
@@ -212,61 +221,68 @@ public class PartyLedgerPdfRenderer {
         String prevCrText = payload.previousCredit().compareTo(BigDecimal.ZERO) > 0
                 ? formatIndian(payload.previousCredit(), 2)
                 : "";
-        table.addCell(styledCell(prevDrText, CELL_BOLD_FONT, Element.ALIGN_RIGHT, Color.WHITE));
-        table.addCell(styledCell(prevCrText, CELL_BOLD_FONT, Element.ALIGN_RIGHT, Color.WHITE));
+        table.addCell(styledCell(swap ? prevCrText : prevDrText, CELL_BOLD_FONT, Element.ALIGN_RIGHT, Color.WHITE));
+        table.addCell(styledCell(swap ? prevDrText : prevCrText, CELL_BOLD_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(formatIndian(payload.previousBalance(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell("", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
         table.addCell(styledCell("", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
     }
 
-    private void addDataRow(PdfPTable table, LedgerRow row) {
+    private void addDataRow(PdfPTable table, LedgerRow row, boolean swap) {
         table.addCell(styledCell(row.date() != null ? row.date().format(DATE_FMT) : "", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
         table.addCell(styledCell(row.birds() != null ? formatInteger(row.birds()) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.quantity() != null ? formatIndian(row.quantity(), 3) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.itemAmount() != null ? formatIndian(row.itemAmount(), 2) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.avgWeight() != null ? formatIndian(row.avgWeight(), 3) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
-        table.addCell(styledCell(row.debit() != null ? formatIndian(row.debit(), 2) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
-        table.addCell(styledCell(row.credit() != null ? formatIndian(row.credit(), 2) : "", CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
+        String debitText = row.debit() != null ? formatIndian(row.debit(), 2) : "";
+        String creditText = row.credit() != null ? formatIndian(row.credit(), 2) : "";
+        table.addCell(styledCell(swap ? creditText : debitText, CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
+        table.addCell(styledCell(swap ? debitText : creditText, CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(formatIndian(row.balance(), 2), CELL_FONT, Element.ALIGN_RIGHT, Color.WHITE));
         table.addCell(styledCell(row.vehicleNo() != null ? row.vehicleNo() : "", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
         table.addCell(styledCell(row.paymentReference() != null ? row.paymentReference() : "", CELL_FONT, Element.ALIGN_LEFT, Color.WHITE));
     }
 
-    private void addPeriodTotalsRow(PdfPTable table, LedgerReportPayload payload) {
+    private void addPeriodTotalsRow(PdfPTable table, LedgerReportPayload payload, boolean swap) {
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
         table.addCell(styledCell(formatInteger(payload.totalBirds()), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell(formatIndian(payload.totalQuantity(), 3), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell(formatIndian(payload.totalItemAmount(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell(formatIndian(payload.weightedAvgWeight(), 3), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
-        table.addCell(styledCell(formatIndian(payload.periodDebit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
-        table.addCell(styledCell(formatIndian(payload.periodCredit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
+        table.addCell(styledCell(formatIndian(swap ? payload.periodCredit() : payload.periodDebit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
+        table.addCell(styledCell(formatIndian(swap ? payload.periodDebit() : payload.periodCredit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
     }
 
-    private void addClosingTotalRow(PdfPTable table, LedgerReportPayload payload) {
+    private void addClosingTotalRow(PdfPTable table, LedgerReportPayload payload, boolean swap) {
         PdfPCell labelCell = styledCell("Closing Total", CELL_BOLD_FONT, Element.ALIGN_CENTER, HEADER_BLUE);
         labelCell.setColspan(5);
         table.addCell(labelCell);
 
-        table.addCell(styledCell(formatIndian(payload.closingDebit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, HEADER_BLUE));
-        table.addCell(styledCell(formatIndian(payload.closingCredit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, HEADER_BLUE));
+        table.addCell(styledCell(formatIndian(swap ? payload.closingCredit() : payload.closingDebit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, HEADER_BLUE));
+        table.addCell(styledCell(formatIndian(swap ? payload.closingDebit() : payload.closingCredit(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, HEADER_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_RIGHT, HEADER_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, HEADER_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, HEADER_BLUE));
     }
 
-    private void addOutstandingRow(PdfPTable table, LedgerReportPayload payload) {
+    private void addOutstandingRow(PdfPTable table, LedgerReportPayload payload, boolean swap) {
         PdfPCell labelCell = styledCell("Outstanding", CELL_BOLD_FONT, Element.ALIGN_CENTER, SUMMARY_BLUE);
         labelCell.setColspan(5);
         table.addCell(labelCell);
 
-        table.addCell(styledCell(formatIndian(payload.outstanding(), 2), CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
-        table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
+        String outstandingText = formatIndian(payload.outstanding(), 2);
+        table.addCell(styledCell(swap ? "" : outstandingText, CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
+        table.addCell(styledCell(swap ? outstandingText : "", CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_RIGHT, SUMMARY_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
         table.addCell(styledCell("", CELL_BOLD_FONT, Element.ALIGN_LEFT, SUMMARY_BLUE));
+    }
+
+    private static boolean isSupplierReport(LedgerReportPayload payload) {
+        return "Supplier".equalsIgnoreCase(payload.partyLabel());
     }
 
     private PdfPCell styledCell(String text, Font font, int align, Color bg) {
@@ -285,17 +301,26 @@ public class PartyLedgerPdfRenderer {
         return cell;
     }
 
-    private Image tryLoadLogo(String pathStr) {
-        if (pathStr == null || pathStr.isBlank()) {
-            return null;
+    static Image tryLoadLogo(String pathStr) {
+        if (pathStr != null && !pathStr.isBlank()) {
+            try {
+                Path p = Paths.get(pathStr.trim());
+                if (Files.isRegularFile(p)) {
+                    return Image.getInstance(Files.readAllBytes(p));
+                }
+            } catch (Exception ignored) {
+                // Fall back to default bundled logo
+            }
         }
         try {
-            Path p = Paths.get(pathStr.trim());
-            if (Files.isRegularFile(p)) {
-                return Image.getInstance(Files.readAllBytes(p));
+            ClassPathResource resource = new ClassPathResource("images/easyledger-logo.png");
+            if (resource.exists()) {
+                try (InputStream in = resource.getInputStream()) {
+                    return Image.getInstance(in.readAllBytes());
+                }
             }
         } catch (Exception ignored) {
-            // Fall back to text monogram if configured logo path cannot be read
+            // Fall back to text monogram if bundled logo cannot be loaded
         }
         return null;
     }
@@ -310,7 +335,7 @@ public class PartyLedgerPdfRenderer {
         return (negative ? "-" : "") + groupIndianDigits(intPart) + fracPart;
     }
 
-    private static String formatInteger(int value) {
+    static String formatInteger(int value) {
         boolean negative = value < 0;
         String digits = Integer.toString(Math.abs(value));
         return (negative ? "-" : "") + groupIndianDigits(digits);

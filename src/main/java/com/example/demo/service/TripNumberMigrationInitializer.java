@@ -37,6 +37,7 @@ public class TripNumberMigrationInitializer implements ApplicationRunner {
         jdbcTemplate.execute("ALTER TABLE demo.selling_party ADD COLUMN IF NOT EXISTS merged_into_party_id INT4");
         jdbcTemplate.execute("ALTER TABLE demo.mortality ADD COLUMN IF NOT EXISTS image_path VARCHAR(512)");
         jdbcTemplate.execute("ALTER TABLE demo.mortality ADD COLUMN IF NOT EXISTS weight NUMERIC(12,2)");
+        jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_payment_tenant_active_created ON demo.payment (tenant_id, isactive, isdeleted, create_date DESC, id DESC)");
         jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS demo.trip_sequence (
                     tenant_id BIGINT PRIMARY KEY,

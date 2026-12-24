@@ -58,7 +58,10 @@ public interface PaymentRepository extends JpaRepository<Payment, Integer> {
               and (:tripId is null or p.tripId = :tripId)
               and (:status is null or p.status = :status)
               and (:paymentType is null or p.paymentType = :paymentType)
-              and (:partyId is null or p.buyingPartyId = :partyId or p.sellingPartyId = :partyId)
+              and (:partyId is null
+                   or (:partyTyp = 'B' and p.buyingPartyId = :partyId)
+                   or (:partyTyp = 'S' and p.sellingPartyId = :partyId)
+                   or (:partyTyp is null and (p.buyingPartyId = :partyId or p.sellingPartyId = :partyId)))
               and (:q is null or lower(coalesce(p.externalReference, '')) like :q
                    or lower(coalesce(p.billNumber, '')) like :q
                    or lower(coalesce(p.note, '')) like :q
@@ -72,6 +75,7 @@ public interface PaymentRepository extends JpaRepository<Payment, Integer> {
             @Param("status") String status,
             @Param("paymentType") String paymentType,
             @Param("partyId") Integer partyId,
+            @Param("partyTyp") String partyTyp,
             @Param("q") String q,
             Pageable pageable
     );

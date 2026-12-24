@@ -9,6 +9,7 @@ import com.example.demo.entity.BuyingParty;
 import com.example.demo.entity.ActiveRecord;
 import com.example.demo.entity.CreatedRecord;
 import com.example.demo.entity.Employee;
+import com.example.demo.entity.FinancePaymentAllocation;
 import com.example.demo.entity.Order;
 import com.example.demo.entity.Payment;
 import com.example.demo.entity.PartyOrderRelation;
@@ -27,10 +28,18 @@ import com.example.demo.repository.VehicleRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.http.HttpStatus;
+
+import java.sql.Date;
+import java.sql.ResultSet;
+import java.sql.SQLException;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 
 import java.util.List;
 import java.util.Optional;
@@ -58,6 +67,7 @@ public class PaymentService extends CrudService<Payment> {
     private final EmployeeRepository employeeRepository;
     private final TripPartyRelationService tripPartyRelationService;
     private final PartyOrderRelationService partyOrderRelationService;
+    private final JdbcClient jdbc;
 
     public PaymentService(
             PaymentRepository repository,
@@ -72,6 +82,26 @@ public class PaymentService extends CrudService<Payment> {
             TripPartyRelationService tripPartyRelationService,
             PartyOrderRelationService partyOrderRelationService
     ) {
+        this(repository, partyOrderRelationRepository, buyingPartyRepository, orderRepository,
+                tripRepository, sellingPartyRepository, allocationRepository, vehicleRepository,
+                employeeRepository, tripPartyRelationService, partyOrderRelationService, null);
+    }
+
+    @Autowired
+    public PaymentService(
+            PaymentRepository repository,
+            PartyOrderRelationRepository partyOrderRelationRepository,
+            BuyingPartyRepository buyingPartyRepository,
+            OrderRepository orderRepository,
+            TripRepository tripRepository,
+            SellingPartyRepository sellingPartyRepository,
+            FinancePaymentAllocationRepository allocationRepository,
+            VehicleRepository vehicleRepository,
+            EmployeeRepository employeeRepository,
+            TripPartyRelationService tripPartyRelationService,
+            PartyOrderRelationService partyOrderRelationService,
+            JdbcClient jdbc
+    ) {
         super(repository, Payment::setId);
         this.repository = repository;
         this.partyOrderRelationRepository = partyOrderRelationRepository;
@@ -84,6 +114,7 @@ public class PaymentService extends CrudService<Payment> {
         this.employeeRepository = employeeRepository;
         this.tripPartyRelationService = tripPartyRelationService;
         this.partyOrderRelationService = partyOrderRelationService;
+        this.jdbc = jdbc;
     }
 
     @Transactional(readOnly = true)
@@ -96,24 +127,328 @@ public class PaymentService extends CrudService<Payment> {
     @Transactional(readOnly = true)
     public com.example.demo.dto.PagedResponse<PaymentRetrieveResponse> retrievePaged(
             int page, int size, Integer tripId, String status, String paymentType, Integer partyId, String query) {
-        var pageable = org.springframework.data.domain.PageRequest.of(
-                Math.max(page, 0),
-                Math.min(Math.max(size, 1), 100),
-                org.springframework.data.domain.Sort.by(
-                        org.springframework.data.domain.Sort.Order.desc("createDate").nullsLast(),
-                        org.springframework.data.domain.Sort.Order.desc("id")));
+        return retrievePaged(page, size, tripId, status, paymentType, partyId, null, query);
+    }
+
+    @Transactional(readOnly = true)
+    public com.example.demo.dto.PagedResponse<PaymentRetrieveResponse> retrievePaged(
+            int page, int size, Integer tripId, String status, String paymentType, Integer partyId, String partyTyp, String query) {
+        int safePage = Math.max(page, 0);
+        int safeSize = Math.min(Math.max(size, 1), 100);
         String q = (query == null || query.isBlank()) ? null : "%" + query.trim().toLowerCase() + "%";
         String normStatus = (status == null || status.isBlank()) ? null : status.trim();
         String normType = (paymentType == null || paymentType.isBlank()) ? null : paymentType.trim();
+        String normPartyTyp = (partyTyp == null || partyTyp.isBlank()) ? null : partyTyp.trim().toUpperCase();
+        if (normPartyTyp != null && !"B".equals(normPartyTyp) && !"S".equals(normPartyTyp)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Unsupported party type");
+        }
+        long tenantId = com.example.demo.security.TenantContext.requireTenantId();
+
+        if (jdbc != null) {
+            return retrievePagedViaJdbc(tenantId, safePage, safeSize, tripId, normStatus, normType, partyId, normPartyTyp, q);
+        }
+
+        var pageable = org.springframework.data.domain.PageRequest.of(
+                safePage,
+                safeSize,
+                org.springframework.data.domain.Sort.by(
+                        org.springframework.data.domain.Sort.Order.desc("createDate").nullsLast(),
+                        org.springframework.data.domain.Sort.Order.desc("id")));
         var result = repository.findPage(
-                com.example.demo.security.TenantContext.requireTenantId(),
+                tenantId,
                 tripId,
                 normStatus,
                 normType,
                 partyId,
+                normPartyTyp,
                 q,
                 pageable);
         return com.example.demo.dto.PagedResponse.from(result.map(this::toRetrieveResponse));
+    }
+
+    private com.example.demo.dto.PagedResponse<PaymentRetrieveResponse> retrievePagedViaJdbc(
+            long tenantId,
+            int page,
+            int size,
+            Integer tripId,
+            String status,
+            String paymentType,
+            Integer partyId,
+            String partyTyp,
+            String q
+    ) {
+        StringBuilder where = new StringBuilder("""
+                from demo.payment p
+                left join demo.buying_party bp
+                  on bp.id = p.buying_party_id
+                 and bp.tenant_id = :tenantId
+                 and coalesce(bp.isactive, true) is true
+                 and coalesce(bp.isdeleted, false) is false
+                left join demo.selling_party sp
+                  on sp.id = p.selling_party_id
+                 and sp.tenant_id = :tenantId
+                 and coalesce(sp.isactive, true) is true
+                 and coalesce(sp.isdeleted, false) is false
+                left join demo.trip t
+                  on t.trip_id = p.trip_id
+                 and t.tenant_id = :tenantId
+                left join demo."order" o
+                  on o.id = p.actual_order_id
+                 and o.tenant_id = :tenantId
+                 and coalesce(o.isactive, true) is true
+                 and coalesce(o.isdeleted, false) is false
+                where p.tenant_id = :tenantId
+                  and coalesce(p.isactive, true) is true
+                  and coalesce(p.isdeleted, false) is false
+                """);
+
+        if (tripId != null) {
+            where.append(" and p.trip_id = :tripId ");
+        }
+        if (status != null) {
+            where.append(" and p.status = :status ");
+        }
+        if (paymentType != null) {
+            where.append(" and p.payment_type = :paymentType ");
+        }
+        if (partyId != null) {
+            if ("B".equals(partyTyp)) {
+                where.append(" and p.buying_party_id = :partyId ");
+            } else if ("S".equals(partyTyp)) {
+                where.append(" and p.selling_party_id = :partyId ");
+            } else {
+                where.append(" and (p.buying_party_id = :partyId or p.selling_party_id = :partyId) ");
+            }
+        }
+        if (q != null) {
+            where.append("""
+                     and (lower(coalesce(p.external_reference, '')) like :q
+                       or lower(coalesce(p.bill_number, '')) like :q
+                       or lower(coalesce(p.note, '')) like :q
+                       or lower(coalesce(p.payment_method, '')) like :q
+                       or lower(coalesce(p.payment_type, '')) like :q
+                       or lower(coalesce(p.status, '')) like :q
+                       or lower(coalesce(bp.name, '')) like :q
+                       or lower(coalesce(sp.name, '')) like :q
+                       or lower(coalesce(t.trip_number, '')) like :q)
+                    """);
+        }
+
+        Long totalObj = bindPageFilters(jdbc.sql("select count(*) " + where), tenantId, tripId, status, paymentType, partyId, q)
+                .query(Long.class)
+                .single();
+        long totalElements = totalObj == null ? 0L : totalObj;
+        if (totalElements == 0L) {
+            return new com.example.demo.dto.PagedResponse<>(List.of(), page, size, 0L, 0);
+        }
+
+        String selectSql = """
+                select
+                    p.id as p_id,
+                    p.buying_party_id as p_buying_party_id,
+                    p.actual_order_id as p_actual_order_id,
+                    p.trip_id as p_trip_id,
+                    p.note as p_note,
+                    p.isactive as p_isactive,
+                    p.isdeleted as p_isdeleted,
+                    p.create_date as p_create_date,
+                    p.updated_date as p_updated_date,
+                    p.created_by as p_created_by,
+                    p.updated_by as p_updated_by,
+                    p.payment_type as p_payment_type,
+                    p.amount as p_amount,
+                    p.payment_date as p_payment_date,
+                    p.payment_method as p_payment_method,
+                    p.external_reference as p_external_reference,
+                    p.bill_number as p_bill_number,
+                    p.selling_party_id as p_selling_party_id,
+                    p.status as p_status,
+                    bp.id as bp_id,
+                    bp.name as bp_name,
+                    bp.contact as bp_contact,
+                    bp.location as bp_location,
+                    bp.outstanding as bp_outstanding,
+                    bp.isactive as bp_isactive,
+                    bp.isdeleted as bp_isdeleted,
+                    bp.createdate as bp_createdate,
+                    bp.updateddate as bp_updateddate,
+                    bp.created_by as bp_created_by,
+                    bp.updated_by as bp_updated_by,
+                    sp.id as sp_id,
+                    sp.name as sp_name,
+                    sp.contact as sp_contact,
+                    sp.location as sp_location,
+                    sp.outstanding as sp_outstanding,
+                    sp.isactive as sp_isactive,
+                    sp.isdeleted as sp_isdeleted,
+                    sp.createdate as sp_createdate,
+                    sp.updateddate as sp_updateddate,
+                    sp.created_by as sp_created_by,
+                    sp.updated_by as sp_updated_by,
+                    t.trip_id as t_trip_id,
+                    t.trip_number as t_trip_number,
+                    t.route as t_route,
+                    t."date" as t_date,
+                    t.pickup_id as t_pickup_id,
+                    t.drop_id as t_drop_id,
+                    t.status as t_status,
+                    t.createdate as t_createdate,
+                    t.updateddate as t_updateddate,
+                    t.created_by as t_created_by,
+                    t.updated_by as t_updated_by,
+                    o.id as o_id,
+                    o.trip_id as o_trip_id,
+                    o.order_type_id as o_order_type_id,
+                    o.qty as o_qty,
+                    o.weight as o_weight,
+                    o.rate as o_rate,
+                    o.total as o_total,
+                    o.isactive as o_isactive,
+                    o.isdeleted as o_isdeleted,
+                    o.createdate as o_createdate,
+                    o.updateddate as o_updateddate,
+                    o.created_by as o_created_by,
+                    o.updated_by as o_updated_by
+                """ + where + """
+                 order by p.create_date desc nulls last, p.id desc
+                 limit :limit offset :offset
+                """;
+
+        List<PaymentRetrieveResponse> rows = bindPageFilters(jdbc.sql(selectSql), tenantId, tripId, status, paymentType, partyId, q)
+                .param("limit", size)
+                .param("offset", page * size)
+                .query((rs, rowNum) -> mapPagedRow(rs))
+                .list();
+
+        List<Integer> paymentIds = rows.stream()
+                .map(PaymentRetrieveResponse::getId)
+                .filter(java.util.Objects::nonNull)
+                .toList();
+        Map<Integer, List<FinancePaymentAllocation>> allocationsByPayment = new HashMap<>();
+        if (!paymentIds.isEmpty()) {
+            for (FinancePaymentAllocation alloc : allocationRepository.findByPaymentIdIn(paymentIds)) {
+                if (java.util.Objects.equals(alloc.getTenantId(), tenantId)) {
+                    allocationsByPayment.computeIfAbsent(alloc.getPaymentId(), k -> new ArrayList<>()).add(alloc);
+                }
+            }
+        }
+        rows.forEach(row -> row.setAllocations(allocationsByPayment.getOrDefault(row.getId(), List.of())));
+
+        int totalPages = (int) Math.ceil((double) totalElements / size);
+        return new com.example.demo.dto.PagedResponse<>(rows, page, size, totalElements, totalPages);
+    }
+
+    private JdbcClient.StatementSpec bindPageFilters(
+            JdbcClient.StatementSpec spec,
+            long tenantId,
+            Integer tripId,
+            String status,
+            String paymentType,
+            Integer partyId,
+            String q
+    ) {
+        spec = spec.param("tenantId", tenantId);
+        if (tripId != null) spec = spec.param("tripId", tripId);
+        if (status != null) spec = spec.param("status", status);
+        if (paymentType != null) spec = spec.param("paymentType", paymentType);
+        if (partyId != null) spec = spec.param("partyId", partyId);
+        if (q != null) spec = spec.param("q", q);
+        return spec;
+    }
+
+    private PaymentRetrieveResponse mapPagedRow(ResultSet rs) throws SQLException {
+        Payment payment = new Payment();
+        payment.setId((Integer) rs.getObject("p_id"));
+        payment.setBuyingPartyId((Integer) rs.getObject("p_buying_party_id"));
+        payment.setActualOrderId((Integer) rs.getObject("p_actual_order_id"));
+        payment.setTripId((Integer) rs.getObject("p_trip_id"));
+        payment.setNote(rs.getString("p_note"));
+        payment.setIsActive((Boolean) rs.getObject("p_isactive"));
+        payment.setIsDeleted((Boolean) rs.getObject("p_isdeleted"));
+        payment.setCreateDate(toLocalDateTime(rs.getTimestamp("p_create_date")));
+        payment.setUpdatedDate(toLocalDateTime(rs.getTimestamp("p_updated_date")));
+        payment.setCreatedBy((Integer) rs.getObject("p_created_by"));
+        payment.setUpdatedBy((Integer) rs.getObject("p_updated_by"));
+        payment.setPaymentType(rs.getString("p_payment_type"));
+        payment.setAmount(rs.getBigDecimal("p_amount"));
+        Date payDate = rs.getDate("p_payment_date");
+        payment.setPaymentDate(payDate == null ? null : payDate.toLocalDate());
+        payment.setPaymentMethod(rs.getString("p_payment_method"));
+        payment.setExternalReference(rs.getString("p_external_reference"));
+        payment.setBillNumber(rs.getString("p_bill_number"));
+        payment.setSellingPartyId((Integer) rs.getObject("p_selling_party_id"));
+        payment.setStatus(rs.getString("p_status"));
+
+        Integer bpId = (Integer) rs.getObject("bp_id");
+        BuyingPartydto buyingParty = bpId == null ? null : BuyingPartydto.builder()
+                .id(bpId)
+                .name(rs.getString("bp_name"))
+                .contact(rs.getString("bp_contact"))
+                .location(rs.getString("bp_location"))
+                .outstanding((Integer) rs.getObject("bp_outstanding"))
+                .isActive((Boolean) rs.getObject("bp_isactive"))
+                .isDeleted((Boolean) rs.getObject("bp_isdeleted"))
+                .createDate(toLocalDateTime(rs.getTimestamp("bp_createdate")))
+                .updatedDate(toLocalDateTime(rs.getTimestamp("bp_updateddate")))
+                .createdBy((Integer) rs.getObject("bp_created_by"))
+                .updatedBy((Integer) rs.getObject("bp_updated_by"))
+                .build();
+
+        Integer spId = (Integer) rs.getObject("sp_id");
+        SellingPartydto sellingParty = spId == null ? null : SellingPartydto.builder()
+                .id(spId)
+                .name(rs.getString("sp_name"))
+                .contact(rs.getString("sp_contact"))
+                .location(rs.getString("sp_location"))
+                .outstanding((Integer) rs.getObject("sp_outstanding"))
+                .isActive((Boolean) rs.getObject("sp_isactive"))
+                .isDeleted((Boolean) rs.getObject("sp_isdeleted"))
+                .createDate(toLocalDateTime(rs.getTimestamp("sp_createdate")))
+                .updatedDate(toLocalDateTime(rs.getTimestamp("sp_updateddate")))
+                .createdBy((Integer) rs.getObject("sp_created_by"))
+                .updatedBy((Integer) rs.getObject("sp_updated_by"))
+                .build();
+
+        Integer tripId = (Integer) rs.getObject("t_trip_id");
+        Date tripDate = rs.getDate("t_date");
+        TripRetrieveResponse trip = tripId == null ? null : TripRetrieveResponse.builder()
+                .tripId(tripId)
+                .tripNumber(rs.getString("t_trip_number"))
+                .route(rs.getString("t_route"))
+                .date(tripDate == null ? null : tripDate.toLocalDate())
+                .pickupId((Integer) rs.getObject("t_pickup_id"))
+                .dropId((Integer) rs.getObject("t_drop_id"))
+                .status(rs.getString("t_status"))
+                .createDate(toLocalDateTime(rs.getTimestamp("t_createdate")))
+                .updatedDate(toLocalDateTime(rs.getTimestamp("t_updateddate")))
+                .createdBy((Integer) rs.getObject("t_created_by"))
+                .updatedBy((Integer) rs.getObject("t_updated_by"))
+                .build();
+
+        Integer orderId = (Integer) rs.getObject("o_id");
+        Order actualOrder = null;
+        if (orderId != null) {
+            actualOrder = new Order();
+            actualOrder.setId(orderId);
+            actualOrder.setTripId((Integer) rs.getObject("o_trip_id"));
+            actualOrder.setOrderTypeId((Integer) rs.getObject("o_order_type_id"));
+            actualOrder.setQty((Integer) rs.getObject("o_qty"));
+            actualOrder.setWeight(rs.getBigDecimal("o_weight"));
+            actualOrder.setRate(rs.getBigDecimal("o_rate"));
+            actualOrder.setTotal(rs.getBigDecimal("o_total"));
+            actualOrder.setIsActive((Boolean) rs.getObject("o_isactive"));
+            actualOrder.setIsDeleted((Boolean) rs.getObject("o_isdeleted"));
+            actualOrder.setCreateDate(toLocalDateTime(rs.getTimestamp("o_createdate")));
+            actualOrder.setUpdatedDate(toLocalDateTime(rs.getTimestamp("o_updateddate")));
+            actualOrder.setCreatedBy((Integer) rs.getObject("o_created_by"));
+            actualOrder.setUpdatedBy((Integer) rs.getObject("o_updated_by"));
+        }
+
+        return PaymentRetrieveResponse.from(payment, buyingParty, actualOrder, trip, sellingParty, List.of());
+    }
+
+    private LocalDateTime toLocalDateTime(Timestamp ts) {
+        return ts == null ? null : ts.toLocalDateTime();
     }
 
     @Transactional(readOnly = true)
