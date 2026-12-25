@@ -4,12 +4,18 @@ import com.example.demo.entity.Employee;
 import com.example.demo.entity.Trip;
 import com.example.demo.dto.TripVehicleDriversResponse;
 import com.example.demo.dto.TripRetrieveResponse;
+import com.example.demo.service.TripPdfService;
+import com.example.demo.service.TripPdfService.LoadedTripPdf;
 import com.example.demo.service.TripService;
 import com.example.demo.service.TripDeliveryDetailsService;
 import com.example.demo.dto.TripDeliveryDetailsResponse;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.ContentDisposition;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -30,15 +36,27 @@ public class TripController {
     private final TripService service;
     private final ObjectMapper objectMapper;
     private final TripDeliveryDetailsService tripDeliveryDetailsService;
+    private final TripPdfService tripPdfService;
 
     public TripController(
             TripService service,
             ObjectMapper objectMapper,
             TripDeliveryDetailsService tripDeliveryDetailsService
     ) {
+        this(service, objectMapper, tripDeliveryDetailsService, null);
+    }
+
+    @Autowired
+    public TripController(
+            TripService service,
+            ObjectMapper objectMapper,
+            TripDeliveryDetailsService tripDeliveryDetailsService,
+            TripPdfService tripPdfService
+    ) {
         this.service = service;
         this.objectMapper = objectMapper;
         this.tripDeliveryDetailsService = tripDeliveryDetailsService;
+        this.tripPdfService = tripPdfService;
     }
 
     public record PagedTripsResponse(
@@ -154,5 +172,24 @@ public class TripController {
         }
         return service.updateTrip(id, merged).map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> getTripPdf(@PathVariable Integer id) {
+        LoadedTripPdf loaded = tripPdfService.getOrGenerate(id);
+        return pdfResponse(loaded);
+    }
+
+    @PostMapping(value = "/{id}/pdf/regenerate", produces = MediaType.APPLICATION_PDF_VALUE)
+    public ResponseEntity<byte[]> regenerateTripPdf(@PathVariable Integer id) {
+        LoadedTripPdf loaded = tripPdfService.regenerate(id);
+        return pdfResponse(loaded);
+    }
+
+    private static ResponseEntity<byte[]> pdfResponse(LoadedTripPdf loaded) {
+        HttpHeaders headers = new HttpHeaders();
+        headers.setContentType(MediaType.APPLICATION_PDF);
+        headers.setContentDisposition(ContentDisposition.inline().filename(loaded.filename()).build());
+        return new ResponseEntity<>(loaded.bytes(), headers, HttpStatus.OK);
     }
 }

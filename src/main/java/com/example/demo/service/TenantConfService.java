@@ -23,6 +23,7 @@ public class TenantConfService {
     public static final String OPEN_TRIPS_ENABLED = "open_trips_enabled";
     public static final String PARTY_MERGE_ENABLED = "party_merge_enabled";
     public static final String PARTY_LEDGER_PDF_ENABLED = "party_ledger_pdf_enabled";
+    public static final String TRIP_PDF_ENABLED = "trip_pdf_enabled";
 
     private final TenantConfRepository repository;
 
@@ -70,6 +71,7 @@ public class TenantConfService {
         flags.put(OPEN_TRIPS_ENABLED, false);
         flags.put(PARTY_MERGE_ENABLED, false);
         flags.put(PARTY_LEDGER_PDF_ENABLED, false);
+        flags.put(TRIP_PDF_ENABLED, false);
         for (TenantConf row : rows) {
             flags.put(row.getConfigKey(), "true".equalsIgnoreCase(String.valueOf(row.getConfigValue()).trim()));
         }
