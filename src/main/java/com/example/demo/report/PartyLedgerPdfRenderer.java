@@ -26,22 +26,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Component
-public class PartyLedgerPdfRenderer {
-    private static final Color HEADER_BLUE = new Color(155, 194, 214);
-    private static final Color SUMMARY_BLUE = new Color(189, 215, 230);
-    private static final Color BORDER_COLOR = new Color(30, 41, 59);
-    private static final Color BRAND_BLUE = new Color(29, 78, 137);
-    private static final Color SUBTITLE_GREEN = new Color(22, 101, 52);
-
-    private static final Font COMPANY_FONT = new Font(Font.HELVETICA, 10.5f, Font.BOLD, BRAND_BLUE);
-    private static final Font ADDRESS_FONT = new Font(Font.HELVETICA, 8.5f, Font.NORMAL, Color.BLACK);
+public class PartyLedgerPdfRenderer extends BasePdfRenderer<PartyLedgerPdfRenderer.LedgerReportPayload> {
     private static final Font REPORT_TITLE_FONT = new Font(Font.HELVETICA, 15, Font.NORMAL, Color.BLACK);
     private static final Font FILTER_GREEN_FONT = new Font(Font.HELVETICA, 9.5f, Font.BOLD, SUBTITLE_GREEN);
-    private static final Font MONOGRAM_FONT = new Font(Font.HELVETICA, 14, Font.BOLD, BRAND_BLUE);
-    private static final Font COL_HEADER_FONT = new Font(Font.HELVETICA, 8.5f, Font.BOLD, Color.BLACK);
-    private static final Font CELL_FONT = new Font(Font.HELVETICA, 8.5f, Font.NORMAL, Color.BLACK);
-    private static final Font CELL_BOLD_FONT = new Font(Font.HELVETICA, 8.5f, Font.BOLD, Color.BLACK);
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final DateTimeFormatter DATE_FMT = REPORT_DATE_FMT;
 
     public record LedgerRow(
             LocalDate date,
@@ -81,36 +69,37 @@ public class PartyLedgerPdfRenderer {
             BigDecimal outstanding
     ) {}
 
-    public byte[] render(LedgerReportPayload payload) {
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4.rotate(), 20, 20, 20, 20);
-            PdfWriter.getInstance(doc, out);
-            doc.open();
+    @Override
+    protected com.lowagie.text.Rectangle pageSize() {
+        return PageSize.A4.rotate();
+    }
 
-            PdfPTable table = new PdfPTable(10);
-            table.setWidthPercentage(100);
-            table.setWidths(new float[]{9f, 6.5f, 9f, 10.5f, 8f, 10.5f, 10.5f, 11f, 12f, 13f});
+    @Override
+    protected String reportName() {
+        return "party ledger PDF";
+    }
 
-            addCompanyBannerRow(table, payload);
-            addTitleBannerRow(table, payload);
-            addColumnHeadersRow(table, payload);
-            table.setHeaderRows(3);
+    @Override
+    protected void writeDocument(Document doc, LedgerReportPayload payload) throws Exception {
+        PdfPTable table = new PdfPTable(10);
+        table.setWidthPercentage(100);
+        table.setWidths(new float[]{9f, 6.5f, 9f, 10.5f, 8f, 10.5f, 10.5f, 11f, 12f, 13f});
 
-            boolean swapCols = isSupplierReport(payload);
-            addPreviousBalanceRow(table, payload, swapCols);
-            for (LedgerRow row : payload.rows()) {
-                addDataRow(table, row, swapCols);
-            }
-            addPeriodTotalsRow(table, payload, swapCols);
-            addClosingTotalRow(table, payload, swapCols);
-            addOutstandingRow(table, payload, swapCols);
+        addCompanyBannerRow(table, payload);
+        addTitleBannerRow(table, payload);
+        addColumnHeadersRow(table, payload);
+        table.setHeaderRows(3);
 
-            doc.add(table);
-            doc.close();
-            return out.toByteArray();
-        } catch (Exception ex) {
-            throw new IllegalStateException("Failed to render party ledger PDF", ex);
+        boolean swapCols = isSupplierReport(payload);
+        addPreviousBalanceRow(table, payload, swapCols);
+        for (LedgerRow row : payload.rows()) {
+            addDataRow(table, row, swapCols);
         }
+        addPeriodTotalsRow(table, payload, swapCols);
+        addClosingTotalRow(table, payload, swapCols);
+        addOutstandingRow(table, payload, swapCols);
+
+        doc.add(table);
     }
 
     private void addCompanyBannerRow(PdfPTable table, LedgerReportPayload payload) {
@@ -299,65 +288,5 @@ public class PartyLedgerPdfRenderer {
             cell.setBackgroundColor(bg);
         }
         return cell;
-    }
-
-    static Image tryLoadLogo(String pathStr) {
-        if (pathStr != null && !pathStr.isBlank()) {
-            try {
-                Path p = Paths.get(pathStr.trim());
-                if (Files.isRegularFile(p)) {
-                    return Image.getInstance(Files.readAllBytes(p));
-                }
-            } catch (Exception ignored) {
-                // Fall back to default bundled logo
-            }
-        }
-        try {
-            ClassPathResource resource = new ClassPathResource("images/easyledger-logo.png");
-            if (resource.exists()) {
-                try (InputStream in = resource.getInputStream()) {
-                    return Image.getInstance(in.readAllBytes());
-                }
-            }
-        } catch (Exception ignored) {
-            // Fall back to text monogram if bundled logo cannot be loaded
-        }
-        return null;
-    }
-
-    static String formatIndian(BigDecimal value, int decimals) {
-        BigDecimal safe = (value == null ? BigDecimal.ZERO : value).setScale(decimals, RoundingMode.HALF_UP);
-        boolean negative = safe.signum() < 0;
-        String plain = safe.abs().toPlainString();
-        int dotIdx = plain.indexOf('.');
-        String intPart = dotIdx >= 0 ? plain.substring(0, dotIdx) : plain;
-        String fracPart = dotIdx >= 0 ? plain.substring(dotIdx) : "";
-        return (negative ? "-" : "") + groupIndianDigits(intPart) + fracPart;
-    }
-
-    static String formatInteger(int value) {
-        boolean negative = value < 0;
-        String digits = Integer.toString(Math.abs(value));
-        return (negative ? "-" : "") + groupIndianDigits(digits);
-    }
-
-    private static String groupIndianDigits(String digits) {
-        int len = digits.length();
-        if (len <= 3) {
-            return digits;
-        }
-        StringBuilder sb = new StringBuilder();
-        String lastThree = digits.substring(len - 3);
-        String rest = digits.substring(0, len - 3);
-        int restLen = rest.length();
-        for (int i = 0; i < restLen; i++) {
-            sb.append(rest.charAt(i));
-            int remaining = restLen - 1 - i;
-            if (remaining > 0 && remaining % 2 == 0) {
-                sb.append(',');
-            }
-        }
-        sb.append(',').append(lastThree);
-        return sb.toString();
     }
 }

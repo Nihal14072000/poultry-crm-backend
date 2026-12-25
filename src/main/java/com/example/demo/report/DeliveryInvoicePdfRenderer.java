@@ -14,7 +14,7 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Component
-public class DeliveryInvoicePdfRenderer {
+public class DeliveryInvoicePdfRenderer extends BasePdfRenderer<DeliveryInvoicePdfRenderer.InvoicePayload> {
     private static final Color BRAND_DARK = new Color(34, 48, 39);
     private static final Color BORDER_COLOR = new Color(90, 102, 95);
     private static final Color HEADER_BG = new Color(242, 245, 243);
@@ -52,33 +52,34 @@ public class DeliveryInvoicePdfRenderer {
             BigDecimal balanceDue
     ) {}
 
-    public byte[] render(InvoicePayload payload) {
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 28, 28, 24, 24);
-            PdfWriter.getInstance(doc, out);
-            doc.open();
+    @Override
+    protected float[] margins() {
+        return new float[]{28f, 28f, 24f, 24f};
+    }
 
-            PdfPTable outer = new PdfPTable(1);
-            outer.setWidthPercentage(100);
-            PdfPCell frame = new PdfPCell();
-            frame.setBorderColor(BORDER_COLOR);
-            frame.setBorderWidth(1.2f);
-            frame.setPadding(10);
+    @Override
+    protected String reportName() {
+        return "delivery invoice PDF";
+    }
 
-            frame.addElement(buildTopContactsRow());
-            frame.addElement(buildBrandHeader(payload.orgName()));
-            frame.addElement(buildBillMeta(payload));
-            frame.addElement(buildParticularsTable(payload.lines()));
-            frame.addElement(buildSummaryAndQr(payload));
-            frame.addElement(buildSignatureFooter());
+    @Override
+    protected void writeDocument(Document doc, InvoicePayload payload) throws Exception {
+        PdfPTable outer = new PdfPTable(1);
+        outer.setWidthPercentage(100);
+        PdfPCell frame = new PdfPCell();
+        frame.setBorderColor(BORDER_COLOR);
+        frame.setBorderWidth(1.2f);
+        frame.setPadding(10);
 
-            outer.addCell(frame);
-            doc.add(outer);
-            doc.close();
-            return out.toByteArray();
-        } catch (Exception e) {
-            throw new IllegalStateException("Failed to render delivery invoice PDF", e);
-        }
+        frame.addElement(buildTopContactsRow());
+        frame.addElement(buildBrandHeader(payload.orgName()));
+        frame.addElement(buildBillMeta(payload));
+        frame.addElement(buildParticularsTable(payload.lines()));
+        frame.addElement(buildSummaryAndQr(payload));
+        frame.addElement(buildSignatureFooter());
+
+        outer.addCell(frame);
+        doc.add(outer);
     }
 
     private PdfPTable buildTopContactsRow() {
@@ -340,9 +341,5 @@ public class DeliveryInvoicePdfRenderer {
     private String formatWeight(BigDecimal w) {
         if (w == null) return "0.00";
         return w.setScale(2, RoundingMode.HALF_UP).toPlainString();
-    }
-
-    private String safe(String s) {
-        return (s == null || s.isBlank()) ? "—" : s.trim();
     }
 }
