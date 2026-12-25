@@ -21,23 +21,8 @@ import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 
 @Component
-public class TradeRegisterPdfRenderer {
+public class TradeRegisterPdfRenderer extends BasePdfRenderer<TradeRegisterPdfRenderer.RegisterHeader> {
     private static final int BATCH_SIZE = 250;
-    private static final Color HEADER_BLUE = new Color(155, 194, 214);
-    private static final Color SUMMARY_BLUE = new Color(189, 215, 230);
-    private static final Color BORDER_COLOR = new Color(30, 41, 59);
-    private static final Color BRAND_BLUE = new Color(29, 78, 137);
-    private static final Color SUBTITLE_GREEN = new Color(22, 101, 52);
-
-    private static final Font COMPANY_FONT = new Font(Font.HELVETICA, 10.5f, Font.BOLD, BRAND_BLUE);
-    private static final Font ADDRESS_FONT = new Font(Font.HELVETICA, 8.5f, Font.NORMAL, Color.BLACK);
-    private static final Font REPORT_TITLE_FONT = new Font(Font.HELVETICA, 14, Font.NORMAL, Color.BLACK);
-    private static final Font FILTER_GREEN_FONT = new Font(Font.HELVETICA, 9.5f, Font.BOLD, SUBTITLE_GREEN);
-    private static final Font MONOGRAM_FONT = new Font(Font.HELVETICA, 14, Font.BOLD, BRAND_BLUE);
-    private static final Font COL_HEADER_FONT = new Font(Font.HELVETICA, 8.5f, Font.BOLD, Color.BLACK);
-    private static final Font CELL_FONT = new Font(Font.HELVETICA, 8.5f, Font.NORMAL, Color.BLACK);
-    private static final Font CELL_BOLD_FONT = new Font(Font.HELVETICA, 8.5f, Font.BOLD, Color.BLACK);
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
     private static final float[] COLUMN_WIDTHS = {11f, 25f, 13f, 10f, 12f, 13f, 16f};
 
     public record RegisterHeader(
@@ -49,18 +34,28 @@ public class TradeRegisterPdfRenderer {
             LocalDate toDate
     ) {}
 
+    @Override
+    protected String reportName() {
+        return "trade register PDF";
+    }
+
+    @Override
+    protected void writeDocument(Document doc, RegisterHeader header) throws Exception {
+        PdfPTable banner = new PdfPTable(7);
+        banner.setWidthPercentage(100);
+        banner.setWidths(COLUMN_WIDTHS);
+        addCompanyBanner(banner, header.companyName(), header.companyAddress(), header.companyLogoPath(), 2, 5, 140, 48);
+        addTitleBannerRow(banner, header);
+        doc.add(banner);
+    }
+
     public PdfStreamSession openStream(OutputStream out, RegisterHeader header) {
         try {
-            Document doc = new Document(PageSize.A4, 20, 20, 20, 20);
+            Document doc = new Document(pageSize(), 20, 20, 20, 20);
             PdfWriter.getInstance(doc, out);
             doc.open();
 
-            PdfPTable banner = new PdfPTable(7);
-            banner.setWidthPercentage(100);
-            banner.setWidths(COLUMN_WIDTHS);
-            addCompanyBannerRow(banner, header);
-            addTitleBannerRow(banner, header);
-            doc.add(banner);
+            writeDocument(doc, header);
 
             PdfPTable table = new PdfPTable(7);
             table.setWidthPercentage(100);
@@ -87,15 +82,15 @@ public class TradeRegisterPdfRenderer {
         }
 
         public void addRow(TradeRegisterRow row) {
-            String dateText = row.date() == null ? "—" : row.date().format(DATE_FMT);
+            String dateText = row.date() == null ? "—" : row.date().format(REPORT_DATE_FMT);
             String partyText = row.partyName() == null || row.partyName().isBlank() ? "—" : row.partyName();
             String orderTypeText = row.orderType() == null || row.orderType().isBlank() ? "—" : row.orderType();
-            String qtyText = row.qty() == null ? "—" : PartyLedgerPdfRenderer.formatInteger(row.qty());
+            String qtyText = row.qty() == null ? "—" : formatInteger(row.qty());
             String weightText = isBroiler(row.orderType()) && row.weight() != null
-                    ? PartyLedgerPdfRenderer.formatIndian(row.weight(), 2)
+                    ? formatIndian(row.weight(), 2)
                     : "—";
-            String rateText = row.rate() == null ? "—" : PartyLedgerPdfRenderer.formatIndian(row.rate(), 2);
-            String amountText = row.amount() == null ? "—" : PartyLedgerPdfRenderer.formatIndian(row.amount(), 2);
+            String rateText = row.rate() == null ? "—" : formatIndian(row.rate(), 2);
+            String amountText = row.amount() == null ? "—" : formatIndian(row.amount(), 2);
 
             table.addCell(cell(dateText, Element.ALIGN_CENTER, Color.WHITE, CELL_FONT));
             table.addCell(cell(partyText, Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
@@ -127,9 +122,9 @@ public class TradeRegisterPdfRenderer {
                 totalLabel.setColspan(3);
                 table.addCell(totalLabel);
                 table.addCell(cell(formatLong(totalQty), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-                table.addCell(cell(PartyLedgerPdfRenderer.formatIndian(totalBroilerWeight, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
+                table.addCell(cell(formatIndian(totalBroilerWeight, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
                 table.addCell(cell("", Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-                table.addCell(cell(PartyLedgerPdfRenderer.formatIndian(totalAmount, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
+                table.addCell(cell(formatIndian(totalAmount, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
 
                 table.setComplete(true);
                 doc.add(table);
@@ -158,52 +153,6 @@ public class TradeRegisterPdfRenderer {
         }
     }
 
-    private static void addCompanyBannerRow(PdfPTable table, RegisterHeader header) {
-        PdfPCell logoCell = new PdfPCell();
-        logoCell.setColspan(2);
-        logoCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-        logoCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        logoCell.setPadding(8);
-        logoCell.setBorderColor(BORDER_COLOR);
-        logoCell.setBorderWidth(0.8f);
-
-        Image logo = PartyLedgerPdfRenderer.tryLoadLogo(header.companyLogoPath());
-        if (logo != null) {
-            if (header.companyLogoPath() == null || header.companyLogoPath().isBlank()) {
-                logoCell.setBackgroundColor(new Color(22, 42, 33));
-            }
-            logo.scaleToFit(140, 48);
-            logo.setAlignment(Element.ALIGN_CENTER);
-            logoCell.addElement(logo);
-        } else {
-            Paragraph monogram = new Paragraph(header.companyName(), MONOGRAM_FONT);
-            monogram.setAlignment(Element.ALIGN_CENTER);
-            logoCell.addElement(monogram);
-        }
-        table.addCell(logoCell);
-
-        PdfPCell infoCell = new PdfPCell();
-        infoCell.setColspan(5);
-        infoCell.setBackgroundColor(HEADER_BLUE);
-        infoCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-        infoCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        infoCell.setPadding(10);
-        infoCell.setBorderColor(BORDER_COLOR);
-        infoCell.setBorderWidth(0.8f);
-
-        Paragraph company = new Paragraph(header.companyName(), COMPANY_FONT);
-        company.setAlignment(Element.ALIGN_CENTER);
-        company.setSpacingAfter(4);
-        infoCell.addElement(company);
-
-        if (header.companyAddress() != null && !header.companyAddress().isBlank()) {
-            Paragraph addr = new Paragraph(header.companyAddress(), ADDRESS_FONT);
-            addr.setAlignment(Element.ALIGN_CENTER);
-            infoCell.addElement(addr);
-        }
-        table.addCell(infoCell);
-    }
-
     private static void addTitleBannerRow(PdfPTable table, RegisterHeader header) {
         PdfPCell titleCell = new PdfPCell();
         titleCell.setColspan(7);
@@ -221,9 +170,9 @@ public class TradeRegisterPdfRenderer {
         titleCell.addElement(title);
 
         Paragraph dates = new Paragraph(
-                "From Date: " + header.fromDate().format(DATE_FMT)
-                        + "    To Date: " + header.toDate().format(DATE_FMT),
-                FILTER_GREEN_FONT
+                "From Date: " + header.fromDate().format(REPORT_DATE_FMT)
+                        + "    To Date: " + header.toDate().format(REPORT_DATE_FMT),
+                SUBTITLE_GREEN_FONT
         );
         dates.setAlignment(Element.ALIGN_CENTER);
         titleCell.addElement(dates);
@@ -261,32 +210,6 @@ public class TradeRegisterPdfRenderer {
     }
 
     public static boolean isBroiler(String orderType) {
-        if (orderType == null) {
-            return false;
-        }
-        String norm = orderType.trim().toLowerCase();
-        return "broiler".equals(norm) || "boiler".equals(norm);
-    }
-
-    private static String formatLong(long value) {
-        boolean negative = value < 0;
-        String digits = Long.toString(Math.abs(value));
-        int len = digits.length();
-        if (len <= 3) {
-            return (negative ? "-" : "") + digits;
-        }
-        StringBuilder sb = new StringBuilder();
-        String lastThree = digits.substring(len - 3);
-        String rest = digits.substring(0, len - 3);
-        int restLen = rest.length();
-        for (int i = 0; i < restLen; i++) {
-            sb.append(rest.charAt(i));
-            int remaining = restLen - 1 - i;
-            if (remaining > 0 && remaining % 2 == 0) {
-                sb.append(',');
-            }
-        }
-        sb.append(',').append(lastThree);
-        return (negative ? "-" : "") + sb;
+        return isBroilerOrder(orderType);
     }
 }

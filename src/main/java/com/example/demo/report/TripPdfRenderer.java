@@ -20,24 +20,12 @@ import java.time.format.DateTimeFormatter;
 import java.util.List;
 
 @Component
-public class TripPdfRenderer {
-    private static final Color HEADER_BLUE = new Color(155, 194, 214);
-    private static final Color SUMMARY_BLUE = new Color(189, 215, 230);
-    private static final Color SECTION_BG = new Color(235, 243, 248);
-    private static final Color BORDER_COLOR = new Color(30, 41, 59);
-    private static final Color BRAND_BLUE = new Color(29, 78, 137);
-    private static final Color SUBTITLE_GREEN = new Color(22, 101, 52);
-
-    private static final Font COMPANY_FONT = new Font(Font.HELVETICA, 10.5f, Font.BOLD, BRAND_BLUE);
-    private static final Font ADDRESS_FONT = new Font(Font.HELVETICA, 8.5f, Font.NORMAL, Color.BLACK);
-    private static final Font REPORT_TITLE_FONT = new Font(Font.HELVETICA, 14, Font.NORMAL, Color.BLACK);
+public class TripPdfRenderer extends BasePdfRenderer<TripPdfRenderer.TripPdfPayload> {
+    private static final Font TITLE_FONT = new Font(Font.HELVETICA, 14, Font.NORMAL, Color.BLACK);
     private static final Font SUBTITLE_FONT = new Font(Font.HELVETICA, 9, Font.BOLD, SUBTITLE_GREEN);
-    private static final Font MONOGRAM_FONT = new Font(Font.HELVETICA, 13, Font.BOLD, BRAND_BLUE);
-    private static final Font SECTION_FONT = new Font(Font.HELVETICA, 9.5f, Font.BOLD, BRAND_BLUE);
-    private static final Font COL_HEADER_FONT = new Font(Font.HELVETICA, 8, Font.BOLD, Color.BLACK);
-    private static final Font CELL_FONT = new Font(Font.HELVETICA, 8, Font.NORMAL, Color.BLACK);
-    private static final Font CELL_BOLD_FONT = new Font(Font.HELVETICA, 8, Font.BOLD, Color.BLACK);
-    private static final DateTimeFormatter DATE_FMT = DateTimeFormatter.ofPattern("dd.MM.yyyy");
+    private static final Font COL_HDR_FONT = new Font(Font.HELVETICA, 8, Font.BOLD, Color.BLACK);
+    private static final Font BODY_FONT = new Font(Font.HELVETICA, 8, Font.NORMAL, Color.BLACK);
+    private static final Font BODY_BOLD_FONT = new Font(Font.HELVETICA, 8, Font.BOLD, Color.BLACK);
 
     public record PickupLine(
             String supplierName,
@@ -106,25 +94,20 @@ public class TripPdfRenderer {
             List<ExpenseLine> expenses
     ) {}
 
-    public byte[] render(TripPdfPayload payload) {
-        try (ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            Document doc = new Document(PageSize.A4, 20, 20, 20, 20);
-            PdfWriter.getInstance(doc, out);
-            doc.open();
+    @Override
+    protected String reportName() {
+        return "trip PDF";
+    }
 
-            addBanner(doc, payload);
-            addAssignmentSection(doc, payload);
-            addPickupsSection(doc, payload);
-            addDeliveriesSection(doc, payload);
-            addReconciliationSection(doc, payload);
-            addPaymentsSection(doc, payload);
-            addExpensesSection(doc, payload);
-
-            doc.close();
-            return out.toByteArray();
-        } catch (Exception ex) {
-            throw new IllegalStateException("Failed to render trip PDF", ex);
-        }
+    @Override
+    protected void writeDocument(Document doc, TripPdfPayload payload) throws Exception {
+        addBanner(doc, payload);
+        addAssignmentSection(doc, payload);
+        addPickupsSection(doc, payload);
+        addDeliveriesSection(doc, payload);
+        addReconciliationSection(doc, payload);
+        addPaymentsSection(doc, payload);
+        addExpensesSection(doc, payload);
     }
 
     private void addBanner(Document doc, TripPdfPayload payload) throws Exception {
@@ -133,49 +116,7 @@ public class TripPdfRenderer {
         banner.setWidths(new float[]{14f, 14f, 14f, 14f, 14f, 15f, 15f});
         banner.setSpacingAfter(8);
 
-        PdfPCell logoCell = new PdfPCell();
-        logoCell.setColspan(2);
-        logoCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-        logoCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        logoCell.setPadding(8);
-        logoCell.setBorderColor(BORDER_COLOR);
-        logoCell.setBorderWidth(0.8f);
-
-        Image logo = PartyLedgerPdfRenderer.tryLoadLogo(payload.companyLogoPath());
-        if (logo != null) {
-            if (payload.companyLogoPath() == null || payload.companyLogoPath().isBlank()) {
-                logoCell.setBackgroundColor(new Color(22, 42, 33));
-            }
-            logo.scaleToFit(140, 48);
-            logo.setAlignment(Element.ALIGN_CENTER);
-            logoCell.addElement(logo);
-        } else {
-            Paragraph monogram = new Paragraph(payload.companyName(), MONOGRAM_FONT);
-            monogram.setAlignment(Element.ALIGN_CENTER);
-            logoCell.addElement(monogram);
-        }
-        banner.addCell(logoCell);
-
-        PdfPCell infoCell = new PdfPCell();
-        infoCell.setColspan(5);
-        infoCell.setBackgroundColor(HEADER_BLUE);
-        infoCell.setHorizontalAlignment(Element.ALIGN_CENTER);
-        infoCell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        infoCell.setPadding(10);
-        infoCell.setBorderColor(BORDER_COLOR);
-        infoCell.setBorderWidth(0.8f);
-
-        Paragraph company = new Paragraph(payload.companyName(), COMPANY_FONT);
-        company.setAlignment(Element.ALIGN_CENTER);
-        company.setSpacingAfter(3);
-        infoCell.addElement(company);
-
-        if (payload.companyAddress() != null && !payload.companyAddress().isBlank()) {
-            Paragraph addr = new Paragraph(payload.companyAddress(), ADDRESS_FONT);
-            addr.setAlignment(Element.ALIGN_CENTER);
-            infoCell.addElement(addr);
-        }
-        banner.addCell(infoCell);
+        addCompanyBanner(banner, payload.companyName(), payload.companyAddress(), payload.companyLogoPath(), 2, 5, 140, 48);
 
         PdfPCell titleCell = new PdfPCell();
         titleCell.setColspan(7);
@@ -184,12 +125,12 @@ public class TripPdfRenderer {
         titleCell.setBorderColor(BORDER_COLOR);
         titleCell.setBorderWidth(0.8f);
 
-        Paragraph title = new Paragraph("Trip Summary Report — " + safe(payload.tripNumber()), REPORT_TITLE_FONT);
+        Paragraph title = new Paragraph("Trip Summary Report — " + safe(payload.tripNumber()), TITLE_FONT);
         title.setAlignment(Element.ALIGN_CENTER);
         title.setSpacingAfter(3);
         titleCell.addElement(title);
 
-        String meta = "Date: " + (payload.tripDate() == null ? "—" : payload.tripDate().format(DATE_FMT))
+        String meta = "Date: " + (payload.tripDate() == null ? "—" : payload.tripDate().format(REPORT_DATE_FMT))
                 + "   |   Status: " + safe(payload.status())
                 + "   |   Type: " + ("OPEN".equalsIgnoreCase(payload.tripType()) ? "Open Trip" : "Standard Trip");
         Paragraph sub = new Paragraph(meta, SUBTITLE_FONT);
@@ -211,8 +152,8 @@ public class TripPdfRenderer {
         addKeyVal(table, "Driver", safe(payload.driverName()));
         addKeyVal(table, "Labour", safe(payload.labourName()));
         addKeyVal(table, "Supervisor", safe(payload.supervisorName()));
-        PdfPCell routeLbl = cell("Route", Element.ALIGN_LEFT, SECTION_BG, CELL_BOLD_FONT);
-        PdfPCell routeVal = cell(safe(payload.route()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT);
+        PdfPCell routeLbl = styledCell("Route", Element.ALIGN_LEFT, SECTION_BG, CELL_BOLD_FONT);
+        PdfPCell routeVal = styledCell(safe(payload.route()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT);
         routeVal.setColspan(3);
         table.addCell(routeLbl);
         table.addCell(routeVal);
@@ -230,7 +171,7 @@ public class TripPdfRenderer {
         String[] headers = {"Supplier", "Order Type", "Qty", "Weight (kg)", "Rate", "Amount"};
         int[] aligns = {Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT};
         for (int i = 0; i < headers.length; i++) {
-            table.addCell(cell(headers[i], aligns[i], HEADER_BLUE, COL_HEADER_FONT));
+            table.addCell(styledCell(headers[i], aligns[i], HEADER_BLUE, COL_HDR_FONT));
         }
 
         int totalQty = 0;
@@ -241,21 +182,21 @@ public class TripPdfRenderer {
             if (line.weight() != null) totalWt = totalWt.add(line.weight());
             if (line.amount() != null) totalAmt = totalAmt.add(line.amount());
 
-            table.addCell(cell(safe(line.supplierName()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(safe(line.orderType()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(PartyLedgerPdfRenderer.formatInteger(line.qty()), Element.ALIGN_RIGHT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(formatWt(line.orderType(), line.weight()), Element.ALIGN_RIGHT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(formatNum(line.rate()), Element.ALIGN_RIGHT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(formatNum(line.amount()), Element.ALIGN_RIGHT, Color.WHITE, CELL_BOLD_FONT));
+            table.addCell(styledCell(safe(line.supplierName()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(safe(line.orderType()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatInteger(line.qty()), Element.ALIGN_RIGHT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatWt(line.orderType(), line.weight()), Element.ALIGN_RIGHT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatNum(line.rate()), Element.ALIGN_RIGHT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatNum(line.amount()), Element.ALIGN_RIGHT, Color.WHITE, BODY_BOLD_FONT));
         }
 
-        PdfPCell tot = cell("Total Pickup", Element.ALIGN_LEFT, SUMMARY_BLUE, CELL_BOLD_FONT);
+        PdfPCell tot = styledCell("Total Pickup", Element.ALIGN_LEFT, SUMMARY_BLUE, BODY_BOLD_FONT);
         tot.setColspan(2);
         table.addCell(tot);
-        table.addCell(cell(PartyLedgerPdfRenderer.formatInteger(totalQty), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-        table.addCell(cell(PartyLedgerPdfRenderer.formatIndian(totalWt, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-        table.addCell(cell("", Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-        table.addCell(cell(formatMoney(totalAmt), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
+        table.addCell(styledCell(formatInteger(totalQty), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
+        table.addCell(styledCell(formatIndian(totalWt, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
+        table.addCell(styledCell("", Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
+        table.addCell(styledCell(formatMoney(totalAmt), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
 
         doc.add(table);
     }
@@ -270,7 +211,7 @@ public class TripPdfRenderer {
         String[] headers = {"Customer", "Bill #", "Order Type", "Qty", "Weight (kg)", "Rate", "Amount"};
         int[] aligns = {Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT, Element.ALIGN_RIGHT};
         for (int i = 0; i < headers.length; i++) {
-            table.addCell(cell(headers[i], aligns[i], HEADER_BLUE, COL_HEADER_FONT));
+            table.addCell(styledCell(headers[i], aligns[i], HEADER_BLUE, COL_HDR_FONT));
         }
 
         int totalQty = 0;
@@ -281,22 +222,22 @@ public class TripPdfRenderer {
             if (line.weight() != null) totalWt = totalWt.add(line.weight());
             if (line.amount() != null) totalAmt = totalAmt.add(line.amount());
 
-            table.addCell(cell(safe(line.customerName()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(safe(line.billNumber()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(safe(line.orderType()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(PartyLedgerPdfRenderer.formatInteger(line.qty()), Element.ALIGN_RIGHT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(formatWt(line.orderType(), line.weight()), Element.ALIGN_RIGHT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(formatNum(line.rate()), Element.ALIGN_RIGHT, Color.WHITE, CELL_FONT));
-            table.addCell(cell(formatNum(line.amount()), Element.ALIGN_RIGHT, Color.WHITE, CELL_BOLD_FONT));
+            table.addCell(styledCell(safe(line.customerName()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(safe(line.billNumber()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(safe(line.orderType()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatInteger(line.qty()), Element.ALIGN_RIGHT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatWt(line.orderType(), line.weight()), Element.ALIGN_RIGHT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatNum(line.rate()), Element.ALIGN_RIGHT, Color.WHITE, BODY_FONT));
+            table.addCell(styledCell(formatNum(line.amount()), Element.ALIGN_RIGHT, Color.WHITE, BODY_BOLD_FONT));
         }
 
-        PdfPCell tot = cell("Total Sales", Element.ALIGN_LEFT, SUMMARY_BLUE, CELL_BOLD_FONT);
+        PdfPCell tot = styledCell("Total Sales", Element.ALIGN_LEFT, SUMMARY_BLUE, BODY_BOLD_FONT);
         tot.setColspan(3);
         table.addCell(tot);
-        table.addCell(cell(PartyLedgerPdfRenderer.formatInteger(totalQty), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-        table.addCell(cell(PartyLedgerPdfRenderer.formatIndian(totalWt, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-        table.addCell(cell("", Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
-        table.addCell(cell(formatMoney(totalAmt), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
+        table.addCell(styledCell(formatInteger(totalQty), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
+        table.addCell(styledCell(formatIndian(totalWt, 2), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
+        table.addCell(styledCell("", Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
+        table.addCell(styledCell(formatMoney(totalAmt), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
 
         doc.add(table);
     }
@@ -311,10 +252,10 @@ public class TripPdfRenderer {
         int unreconciled = payload.loadedBirds() - payload.deliveredBirds() - payload.mortalityBirds();
         BigDecimal wtDiff = payload.loadedWeight().subtract(payload.deliveredWeight());
 
-        addKeyVal(table, "Loaded", PartyLedgerPdfRenderer.formatInteger(payload.loadedBirds()) + " birds / " + PartyLedgerPdfRenderer.formatIndian(payload.loadedWeight(), 2) + " kg");
-        addKeyVal(table, "Delivered", PartyLedgerPdfRenderer.formatInteger(payload.deliveredBirds()) + " birds / " + PartyLedgerPdfRenderer.formatIndian(payload.deliveredWeight(), 2) + " kg");
-        addKeyVal(table, "Mortality", PartyLedgerPdfRenderer.formatInteger(payload.mortalityBirds()) + " birds / " + PartyLedgerPdfRenderer.formatIndian(payload.mortalityWeight(), 2) + " kg");
-        addKeyVal(table, "Variance", PartyLedgerPdfRenderer.formatInteger(unreconciled) + " birds / " + PartyLedgerPdfRenderer.formatIndian(wtDiff, 2) + " kg");
+        addKeyVal(table, "Loaded", formatInteger(payload.loadedBirds()) + " birds / " + formatIndian(payload.loadedWeight(), 2) + " kg");
+        addKeyVal(table, "Delivered", formatInteger(payload.deliveredBirds()) + " birds / " + formatIndian(payload.deliveredWeight(), 2) + " kg");
+        addKeyVal(table, "Mortality", formatInteger(payload.mortalityBirds()) + " birds / " + formatIndian(payload.mortalityWeight(), 2) + " kg");
+        addKeyVal(table, "Variance", formatInteger(unreconciled) + " birds / " + formatIndian(wtDiff, 2) + " kg");
 
         doc.add(table);
     }
@@ -329,22 +270,22 @@ public class TripPdfRenderer {
         String[] headers = {"Party", "Type", "Method", "Reference", "Date", "Status", "Amount"};
         int[] aligns = {Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_CENTER, Element.ALIGN_CENTER, Element.ALIGN_RIGHT};
         for (int i = 0; i < headers.length; i++) {
-            table.addCell(cell(headers[i], aligns[i], HEADER_BLUE, COL_HEADER_FONT));
+            table.addCell(styledCell(headers[i], aligns[i], HEADER_BLUE, COL_HDR_FONT));
         }
 
         if (payload.payments().isEmpty()) {
-            PdfPCell empty = cell("No payments recorded for this trip.", Element.ALIGN_CENTER, Color.WHITE, CELL_FONT);
+            PdfPCell empty = styledCell("No payments recorded for this trip.", Element.ALIGN_CENTER, Color.WHITE, BODY_FONT);
             empty.setColspan(7);
             table.addCell(empty);
         } else {
             for (PaymentLine p : payload.payments()) {
-                table.addCell(cell(safe(p.partyName()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-                table.addCell(cell(safe(p.paymentType()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-                table.addCell(cell(safe(p.method()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-                table.addCell(cell(safe(p.reference()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-                table.addCell(cell(p.date() == null ? "—" : p.date().format(DATE_FMT), Element.ALIGN_CENTER, Color.WHITE, CELL_FONT));
-                table.addCell(cell(safe(p.status()), Element.ALIGN_CENTER, Color.WHITE, CELL_FONT));
-                table.addCell(cell(formatNum(p.amount()), Element.ALIGN_RIGHT, Color.WHITE, CELL_BOLD_FONT));
+                table.addCell(styledCell(safe(p.partyName()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(safe(p.paymentType()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(safe(p.method()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(safe(p.reference()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(p.date() == null ? "—" : p.date().format(REPORT_DATE_FMT), Element.ALIGN_CENTER, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(safe(p.status()), Element.ALIGN_CENTER, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(formatNum(p.amount()), Element.ALIGN_RIGHT, Color.WHITE, BODY_BOLD_FONT));
             }
         }
         doc.add(table);
@@ -359,75 +300,42 @@ public class TripPdfRenderer {
         String[] headers = {"Date", "Category", "Note", "Amount"};
         int[] aligns = {Element.ALIGN_CENTER, Element.ALIGN_LEFT, Element.ALIGN_LEFT, Element.ALIGN_RIGHT};
         for (int i = 0; i < headers.length; i++) {
-            table.addCell(cell(headers[i], aligns[i], HEADER_BLUE, COL_HEADER_FONT));
+            table.addCell(styledCell(headers[i], aligns[i], HEADER_BLUE, COL_HDR_FONT));
         }
 
         if (payload.expenses().isEmpty()) {
-            PdfPCell empty = cell("No expenses recorded for this trip.", Element.ALIGN_CENTER, Color.WHITE, CELL_FONT);
+            PdfPCell empty = styledCell("No expenses recorded for this trip.", Element.ALIGN_CENTER, Color.WHITE, BODY_FONT);
             empty.setColspan(4);
             table.addCell(empty);
         } else {
             BigDecimal total = BigDecimal.ZERO;
             for (ExpenseLine e : payload.expenses()) {
                 if (e.amount() != null) total = total.add(e.amount());
-                table.addCell(cell(e.date() == null ? "—" : e.date().format(DATE_FMT), Element.ALIGN_CENTER, Color.WHITE, CELL_FONT));
-                table.addCell(cell(safe(e.category()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-                table.addCell(cell(safe(e.note()), Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-                table.addCell(cell(formatNum(e.amount()), Element.ALIGN_RIGHT, Color.WHITE, CELL_BOLD_FONT));
+                table.addCell(styledCell(e.date() == null ? "—" : e.date().format(REPORT_DATE_FMT), Element.ALIGN_CENTER, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(safe(e.category()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(safe(e.note()), Element.ALIGN_LEFT, Color.WHITE, BODY_FONT));
+                table.addCell(styledCell(formatNum(e.amount()), Element.ALIGN_RIGHT, Color.WHITE, BODY_BOLD_FONT));
             }
-            PdfPCell tot = cell("Total Expenses", Element.ALIGN_LEFT, SUMMARY_BLUE, CELL_BOLD_FONT);
+            PdfPCell tot = styledCell("Total Expenses", Element.ALIGN_LEFT, SUMMARY_BLUE, BODY_BOLD_FONT);
             tot.setColspan(3);
             table.addCell(tot);
-            table.addCell(cell(formatMoney(total), Element.ALIGN_RIGHT, SUMMARY_BLUE, CELL_BOLD_FONT));
+            table.addCell(styledCell(formatMoney(total), Element.ALIGN_RIGHT, SUMMARY_BLUE, BODY_BOLD_FONT));
         }
         doc.add(table);
     }
 
-    private void addSectionBanner(PdfPTable table, String title, int colspan) {
-        PdfPCell c = cell(title, Element.ALIGN_LEFT, SECTION_BG, SECTION_FONT);
-        c.setColspan(colspan);
-        c.setPaddingTop(5);
-        c.setPaddingBottom(5);
-        table.addCell(c);
-    }
-
-    private void addKeyVal(PdfPTable table, String key, String val) {
-        table.addCell(cell(key, Element.ALIGN_LEFT, SECTION_BG, CELL_BOLD_FONT));
-        table.addCell(cell(val, Element.ALIGN_LEFT, Color.WHITE, CELL_FONT));
-    }
-
-    private PdfPCell cell(String text, int align, Color bg, Font font) {
-        PdfPCell cell = new PdfPCell(new Phrase(text == null ? "" : text, font));
-        cell.setHorizontalAlignment(align);
-        cell.setVerticalAlignment(Element.ALIGN_MIDDLE);
-        cell.setPaddingTop(4);
-        cell.setPaddingBottom(4);
-        cell.setPaddingLeft(5);
-        cell.setPaddingRight(5);
-        cell.setBorderColor(BORDER_COLOR);
-        cell.setBorderWidth(0.6f);
-        if (bg != null && !Color.WHITE.equals(bg)) {
-            cell.setBackgroundColor(bg);
-        }
-        return cell;
-    }
-
     private static String formatWt(String orderType, BigDecimal wt) {
-        if (wt == null || !TradeRegisterPdfRenderer.isBroiler(orderType)) {
+        if (wt == null || !isBroilerOrder(orderType)) {
             return "—";
         }
-        return PartyLedgerPdfRenderer.formatIndian(wt, 2);
+        return formatIndian(wt, 2);
     }
 
     private static String formatNum(BigDecimal val) {
-        return val == null ? "0.00" : PartyLedgerPdfRenderer.formatIndian(val, 2);
+        return val == null ? "0.00" : formatIndian(val, 2);
     }
 
     private static String formatMoney(BigDecimal val) {
         return "Rs. " + formatNum(val);
-    }
-
-    private static String safe(String val) {
-        return val == null || val.isBlank() ? "—" : val.trim();
     }
 }

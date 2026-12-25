@@ -55,6 +55,20 @@ public class TripNumberMigrationInitializer implements ApplicationRunner {
                 """);
         jdbcTemplate.execute("CREATE INDEX IF NOT EXISTS idx_trip_pdf_tenant_trip ON demo.trip_pdf (tenant_id, trip_id) WHERE isdeleted = FALSE");
         jdbcTemplate.execute("""
+                CREATE TABLE IF NOT EXISTS demo.tally_sync_log (
+                    id SERIAL PRIMARY KEY,
+                    tenant_id BIGINT NOT NULL,
+                    entity_type VARCHAR(30) NOT NULL,
+                    entity_id INT4 NOT NULL,
+                    remote_id VARCHAR(120) NOT NULL,
+                    voucher_type VARCHAR(40),
+                    status VARCHAR(20) NOT NULL,
+                    error_message VARCHAR(1000),
+                    synced_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """);
+        jdbcTemplate.execute("CREATE UNIQUE INDEX IF NOT EXISTS uidx_tally_sync_tenant_entity ON demo.tally_sync_log (tenant_id, entity_type, entity_id)");
+        jdbcTemplate.execute("""
                 CREATE TABLE IF NOT EXISTS demo.trip_sequence (
                     tenant_id BIGINT PRIMARY KEY,
                     start_value BIGINT NOT NULL DEFAULT 1,
