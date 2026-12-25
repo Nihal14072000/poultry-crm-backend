@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Tenant;
+import com.example.demo.report.TradeRegisterExcelWriter;
 import com.example.demo.report.TradeRegisterPdfRenderer;
 import com.example.demo.repository.TenantRepository;
 import com.example.demo.security.TenantContext;
@@ -14,6 +15,7 @@ import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.web.server.ResponseStatusException;
 
+import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
@@ -21,6 +23,8 @@ import java.sql.Connection;
 import java.sql.Statement;
 import java.time.LocalDate;
 import java.util.Optional;
+import java.util.zip.ZipEntry;
+import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -80,7 +84,8 @@ class TradeRegisterServiceTest {
                 new JdbcTemplate(dataSource),
                 tenantConfService,
                 tenantRepository,
-                new TradeRegisterPdfRenderer()
+                new TradeRegisterPdfRenderer(),
+                new TradeRegisterExcelWriter()
         );
     }
 
@@ -143,5 +148,30 @@ class TradeRegisterServiceTest {
         byte[] bytes = pdfOut.toByteArray();
         assertTrue(bytes.length > 500);
         assertTrue(new String(bytes, 0, 5, StandardCharsets.US_ASCII).startsWith("%PDF-"));
+
+        ByteArrayOutputStream xlsxOut = new ByteArrayOutputStream();
+        service.streamSalesRegisterExcel(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), xlsxOut);
+        byte[] xlsxBytes = xlsxOut.toByteArray();
+        assertTrue(xlsxBytes.length > 200);
+        assertEquals('P', (char) xlsxBytes[0]);
+        assertEquals('K', (char) xlsxBytes[1]);
+        String sheetXml = "";
+        String stylesXml = "";
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(xlsxBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
+                    sheetXml = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
+                } else if ("xl/styles.xml".equals(entry.getName())) {
+                    stylesXml = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
+                }
+            }
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+        assertTrue(sheetXml.contains("Sales Register"));
+        assertTrue(sheetXml.contains("Alpha Buyer"));
+        assertTrue(sheetXml.contains("<mergeCells"));
+        assertTrue(stylesXml.contains("<borders count=\"2\">"));
     }
 }

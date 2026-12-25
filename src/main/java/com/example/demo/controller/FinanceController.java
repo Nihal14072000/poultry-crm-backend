@@ -126,6 +126,32 @@ public class FinanceController {
         tradeRegisterService.streamPurchaseRegisterPdf(fromDate, toDate, response.getOutputStream());
     }
 
+    @GetMapping(value = "/sales-register/excel", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public void salesRegisterExcel(
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            HttpServletResponse response) throws IOException {
+        prepareExcelResponse(response, "sales-register-" + fromDate + "-to-" + toDate + ".xlsx");
+        tradeRegisterService.streamSalesRegisterExcel(fromDate, toDate, response.getOutputStream());
+    }
+
+    @GetMapping(value = "/purchase-register/excel", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public void purchaseRegisterExcel(
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            HttpServletResponse response) throws IOException {
+        prepareExcelResponse(response, "purchase-register-" + fromDate + "-to-" + toDate + ".xlsx");
+        tradeRegisterService.streamPurchaseRegisterExcel(fromDate, toDate, response.getOutputStream());
+    }
+
+    private static void prepareExcelResponse(HttpServletResponse response, String filename) {
+        response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
+        response.setHeader(
+                HttpHeaders.CONTENT_DISPOSITION,
+                ContentDisposition.attachment().filename(filename).build().toString()
+        );
+    }
+
     private static void preparePdfResponse(HttpServletResponse response, String filename) {
         response.setContentType(MediaType.APPLICATION_PDF_VALUE);
         response.setHeader(

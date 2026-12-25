@@ -1,6 +1,8 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Tenant;
+import com.example.demo.report.TradeRegisterExcelWriter;
+import com.example.demo.report.TradeRegisterExcelWriter.ExcelStreamSession;
 import com.example.demo.report.TradeRegisterPdfRenderer;
 import com.example.demo.report.TradeRegisterPdfRenderer.PdfStreamSession;
 import com.example.demo.report.TradeRegisterPdfRenderer.RegisterHeader;
@@ -35,9 +37,20 @@ public class TradeRegisterService {
     private final TenantConfService tenantConfService;
     private final TenantRepository tenantRepository;
     private final TradeRegisterPdfRenderer pdfRenderer;
+    private final TradeRegisterExcelWriter excelWriter;
 
     public TradeRegisterService(JdbcClient jdbc, TenantConfService tenantConfService) {
-        this(jdbc, null, tenantConfService, null, null);
+        this(jdbc, null, tenantConfService, null, null, null);
+    }
+
+    public TradeRegisterService(
+            JdbcClient jdbc,
+            JdbcTemplate jdbcTemplate,
+            TenantConfService tenantConfService,
+            TenantRepository tenantRepository,
+            TradeRegisterPdfRenderer pdfRenderer
+    ) {
+        this(jdbc, jdbcTemplate, tenantConfService, tenantRepository, pdfRenderer, null);
     }
 
     @Autowired
@@ -46,13 +59,15 @@ public class TradeRegisterService {
             JdbcTemplate jdbcTemplate,
             TenantConfService tenantConfService,
             TenantRepository tenantRepository,
-            TradeRegisterPdfRenderer pdfRenderer
+            TradeRegisterPdfRenderer pdfRenderer,
+            TradeRegisterExcelWriter excelWriter
     ) {
         this.jdbc = jdbc;
         this.jdbcTemplate = jdbcTemplate;
         this.tenantConfService = tenantConfService;
         this.tenantRepository = tenantRepository;
         this.pdfRenderer = pdfRenderer;
+        this.excelWriter = excelWriter;
     }
 
     public record TradeRegisterRow(
@@ -110,6 +125,30 @@ public class TradeRegisterService {
     @Transactional(readOnly = true)
     public void streamPurchaseRegisterPdf(LocalDate fromDate, LocalDate toDate, OutputStream out) {
         streamRegisterPdf(
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE,
+                "demo.buying_party",
+                "Purchase Register",
+                fromDate,
+                toDate,
+                out
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public void streamSalesRegisterExcel(LocalDate fromDate, LocalDate toDate, OutputStream out) {
+        streamRegisterExcel(
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE,
+                "demo.selling_party",
+                "Sales Register",
+                fromDate,
+                toDate,
+                out
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public void streamPurchaseRegisterExcel(LocalDate fromDate, LocalDate toDate, OutputStream out) {
+        streamRegisterExcel(
                 PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE,
                 "demo.buying_party",
                 "Purchase Register",
@@ -342,6 +381,110 @@ public class TradeRegisterService {
             PDF_EXPORT_PERMITS.release();
         }
     }
+
+    private void streamRegisterExcel(
+            String relType,
+            String partyTable,
+            String reportTitle,
+            LocalDate fromDate,
+            LocalDate toDate,
+            OutputStream out
+    ) {
+        long tenantId = TenantContext.requireTenantId();
+        tenantConfService.requireFeatureEnabled(TenantConfService.LOGISTICS_TRIPS_ENABLED);
+        if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid fromDate and toDate are required.");
+        }
+        if (jdbcTemplate == null || excelWriter == null) {
+            throw new IllegalStateException("Excel streaming dependencies are not configured.");
+        }
+        try (ExcelStreamSession session = excelWriter.openStream(out, reportTitle, fromDate, toDate)) {
+            StreamTotals totals = streamRowsChronologically(tenantId, relType, partyTable, fromDate, toDate, session::addRow);
+            session.finish(totals.count(), totals.qty(), totals.broilerWeight(), totals.amount());
+        }
+    }
+
+    private StreamTotals streamRowsChronologically(
+            long tenantId,
+            String relType,
+            String partyTable,
+            LocalDate fromDate,
+            LocalDate toDate,
+            java.util.function.Consumer<TradeRegisterRow> rowConsumer
+    ) {
+        String sql = """
+                select
+                    coalesce(t."date", cast(o.createdate as date)) as tx_date,
+                    p.id as party_id,
+                    p.name as party_name,
+                    coalesce(ot.name, '') as order_type,
+                    o.qty as qty,
+                    o.weight as weight,
+                    o.rate as rate,
+                    coalesce(o.total, coalesce(o.weight, 0) * coalesce(o.rate, 0)) as amount
+                from (
+                    select distinct por.party_id, por.order_id
+                    from demo.party_order_relation por
+                    where por.tenant_id = ?
+                      and por.party_type = ?
+                      and coalesce(por.is_active, true) is true
+                      and coalesce(por.is_deleted, false) is false
+                ) links
+                join demo."order" o
+                  on o.id = links.order_id
+                 and o.tenant_id = ?
+                 and coalesce(o.isactive, true) is true
+                 and coalesce(o.isdeleted, false) is false
+                join """ + " " + partyTable + " " + """
+                p
+                  on p.id = links.party_id
+                 and p.tenant_id = ?
+                 and coalesce(p.isdeleted, false) is false
+                left join demo.order_type ot
+                  on ot.id = o.order_type_id
+                left join demo.trip t
+                  on t.trip_id = o.trip_id
+                 and t.tenant_id = ?
+                where (t.trip_id is null or coalesce(t.status, '') <> 'Deleted')
+                  and coalesce(t."date", cast(o.createdate as date)) >= ?
+                  and coalesce(t."date", cast(o.createdate as date)) <= ?
+                order by coalesce(t."date", cast(o.createdate as date)) asc nulls last, o.createdate asc nulls last, o.id asc
+                """;
+
+        final long[] totalCount = {0L};
+        final long[] totalQty = {0L};
+        final BigDecimal[] totalBroilerWeight = {BigDecimal.ZERO};
+        final BigDecimal[] totalAmount = {BigDecimal.ZERO};
+
+        jdbcTemplate.query(con -> {
+            PreparedStatement ps = con.prepareStatement(sql);
+            ps.setFetchSize(PDF_FETCH_SIZE);
+            ps.setLong(1, tenantId);
+            ps.setString(2, relType);
+            ps.setLong(3, tenantId);
+            ps.setLong(4, tenantId);
+            ps.setLong(5, tenantId);
+            ps.setDate(6, Date.valueOf(fromDate));
+            ps.setDate(7, Date.valueOf(toDate));
+            return ps;
+        }, rs -> {
+            TradeRegisterRow row = mapRow(rs);
+            rowConsumer.accept(row);
+            totalCount[0]++;
+            if (row.qty() != null) {
+                totalQty[0] += row.qty();
+            }
+            if (TradeRegisterPdfRenderer.isBroiler(row.orderType()) && row.weight() != null) {
+                totalBroilerWeight[0] = totalBroilerWeight[0].add(row.weight());
+            }
+            if (row.amount() != null) {
+                totalAmount[0] = totalAmount[0].add(row.amount());
+            }
+        });
+        return new StreamTotals(totalCount[0], totalQty[0], totalBroilerWeight[0], totalAmount[0]);
+    }
+
+    private record StreamTotals(long count, long qty, BigDecimal broilerWeight, BigDecimal amount) {}
 
     private static TradeRegisterRow mapRow(ResultSet rs) throws SQLException {
         Date d = rs.getDate("tx_date");
