@@ -33,6 +33,8 @@ public class Trip extends TenantEntity implements AuditableRecord {
     private Integer supervisorId;
     @Column(name = "labour_id")
     private Integer labourId;
+    @Column(name = "route_id")
+    private Integer routeId;
     private String route;
     @Column(name = "\"date\"")
     private LocalDate date;

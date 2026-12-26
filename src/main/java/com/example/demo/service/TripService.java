@@ -44,6 +44,7 @@ public class TripService extends CrudService<Trip> {
     private final ExpensesService expensesService;
     private final TenantConfService tenantConfService;
     private final OpenTripSyncService openTripSyncService;
+    private final com.example.demo.repository.RouteRepository routeRepository;
 
     public TripService(
             TripRepository repository,
@@ -61,6 +62,30 @@ public class TripService extends CrudService<Trip> {
             TenantConfService tenantConfService,
             OpenTripSyncService openTripSyncService
     ) {
+        this(repository, tripSequenceRepository, vehicleService, driverService, supervisorService,
+                employeeService, buyingPartyService, sellingPartyService, tripPartyRelationService,
+                partyOrderRelationService, paymentService, expensesService, tenantConfService,
+                openTripSyncService, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public TripService(
+            TripRepository repository,
+            TripSequenceRepository tripSequenceRepository,
+            VehicleService vehicleService,
+            DriverService driverService,
+            SupervisorService supervisorService,
+            EmployeeService employeeService,
+            BuyingPartyService buyingPartyService,
+            SellingPartyService sellingPartyService,
+            TripPartyRelationService tripPartyRelationService,
+            PartyOrderRelationService partyOrderRelationService,
+            PaymentService paymentService,
+            ExpensesService expensesService,
+            TenantConfService tenantConfService,
+            OpenTripSyncService openTripSyncService,
+            com.example.demo.repository.RouteRepository routeRepository
+    ) {
         super(repository, Trip::setTripId);
         this.tripRepository = repository;
         this.tripSequenceRepository = tripSequenceRepository;
@@ -76,6 +101,7 @@ public class TripService extends CrudService<Trip> {
         this.expensesService = expensesService;
         this.tenantConfService = tenantConfService;
         this.openTripSyncService = openTripSyncService;
+        this.routeRepository = routeRepository;
     }
 
     @Transactional(readOnly = true)
@@ -129,6 +155,7 @@ public class TripService extends CrudService<Trip> {
             tenantConfService.requireFeatureEnabled(TenantConfService.OPEN_TRIPS_ENABLED);
         }
         Trip trip = toTrip(request);
+        resolveRoute(trip, request, tenantId);
         trip.setTripType(tripType);
         if (TRIP_TYPE_OPEN.equals(tripType)) {
             trip.setStatus("Completed");
@@ -194,6 +221,7 @@ public class TripService extends CrudService<Trip> {
         }
 
         Trip changes = toTrip(request);
+        resolveRoute(changes, request, tenantId);
         // Apply the request to the managed entity so legacy columns and audit
         // metadata not represented by this API are not nulled during an update.
         existingTrip.setTripType(requestedType);
@@ -201,6 +229,7 @@ public class TripService extends CrudService<Trip> {
         existingTrip.setDriverId(changes.getDriverId());
         existingTrip.setSupervisorId(changes.getSupervisorId());
         existingTrip.setLabourId(changes.getLabourId());
+        existingTrip.setRouteId(changes.getRouteId());
         existingTrip.setRoute(changes.getRoute());
         existingTrip.setDate(changes.getDate());
         existingTrip.setPickupId(changes.getPickupId());
@@ -249,6 +278,7 @@ public class TripService extends CrudService<Trip> {
         if (request.getLabour() != null) {
             trip.setLabourId(request.getLabour().getId());
         }
+        trip.setRouteId(request.getRouteId());
         trip.setRoute(request.getRoute());
         trip.setDate(request.getDate());
         trip.setPickupId(request.getPickupId());
@@ -399,6 +429,7 @@ public class TripService extends CrudService<Trip> {
                         .filter(relation -> SELLING_PARTY_TYPE.equals(relation.getPartyType()))
                         .map(relation -> toSellingPartyDto(trip.getTripId(), relation))
                         .toList())
+                .routeId(trip.getRouteId())
                 .route(trip.getRoute())
                 .date(trip.getDate())
                 .pickupId(trip.getPickupId())
@@ -449,5 +480,26 @@ public class TripService extends CrudService<Trip> {
                 .createdBy(party.getCreatedBy())
                 .updatedBy(party.getUpdatedBy())
                 .build();
+    }
+
+    private void resolveRoute(Trip trip, TripRetrieveResponse request, long tenantId) {
+        Integer routeId = request.getRouteId();
+        if (routeId == null) {
+            trip.setRouteId(null);
+            trip.setRoute(request.getRoute() == null ? null : request.getRoute().trim());
+            return;
+        }
+        if (routeRepository == null) {
+            trip.setRouteId(routeId);
+            trip.setRoute(request.getRoute());
+            return;
+        }
+        com.example.demo.entity.Route found = routeRepository.findById(routeId)
+                .filter(r -> java.util.Objects.equals(r.getTenantId(), tenantId)
+                        && !Boolean.TRUE.equals(r.getIsDeleted()))
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.BAD_REQUEST, "Selected route was not found."));
+        trip.setRouteId(found.getId());
+        trip.setRoute(found.getName());
     }
 }

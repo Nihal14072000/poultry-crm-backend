@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Tenant;
+import com.example.demo.report.MultiItemSalesExcelWriter;
 import com.example.demo.report.TradeRegisterExcelWriter;
 import com.example.demo.report.TradeRegisterPdfRenderer;
 import com.example.demo.repository.TenantRepository;
@@ -27,6 +28,7 @@ import java.util.zip.ZipEntry;
 import java.util.zip.ZipInputStream;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.Mockito.doThrow;
@@ -48,6 +50,7 @@ class TradeRegisterServiceTest {
                 "");
         try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
             s.execute("CREATE SCHEMA IF NOT EXISTS demo");
+            s.execute("DROP TABLE IF EXISTS demo.vendor_delievery");
             s.execute("DROP TABLE IF EXISTS demo.party_order_relation");
             s.execute("DROP TABLE IF EXISTS demo.\"order\"");
             s.execute("DROP TABLE IF EXISTS demo.order_type");
@@ -58,22 +61,29 @@ class TradeRegisterServiceTest {
             s.execute("CREATE TABLE demo.selling_party (id INT PRIMARY KEY, tenant_id BIGINT, name VARCHAR(150), isdeleted BOOLEAN)");
             s.execute("CREATE TABLE demo.buying_party (id INT PRIMARY KEY, tenant_id BIGINT, name VARCHAR(150), isdeleted BOOLEAN)");
             s.execute("CREATE TABLE demo.order_type (id INT PRIMARY KEY, name VARCHAR(100))");
-            s.execute("CREATE TABLE demo.trip (trip_id INT PRIMARY KEY, tenant_id BIGINT, \"date\" DATE, status VARCHAR(50))");
+            s.execute("CREATE TABLE demo.trip (trip_id INT PRIMARY KEY, tenant_id BIGINT, trip_number VARCHAR(50), \"date\" DATE, status VARCHAR(50))");
             s.execute("CREATE TABLE demo.\"order\" (id INT PRIMARY KEY, tenant_id BIGINT, trip_id INT, order_type_id INT, qty INT, weight NUMERIC(10,2), rate NUMERIC(10,2), total NUMERIC(12,2), isactive BOOLEAN, isdeleted BOOLEAN, createdate TIMESTAMP)");
             s.execute("CREATE TABLE demo.party_order_relation (relation_id INT PRIMARY KEY, tenant_id BIGINT, party_id INT, order_id INT, party_type VARCHAR(50), is_active BOOLEAN, is_deleted BOOLEAN)");
+            s.execute("CREATE TABLE demo.vendor_delievery (id INT PRIMARY KEY, tenant_id BIGINT, actual_order_id INT, bill_number VARCHAR(100), isdeleted BOOLEAN)");
 
             s.execute("INSERT INTO demo.selling_party VALUES (10, 1, 'Alpha Buyer', false)");
             s.execute("INSERT INTO demo.buying_party VALUES (20, 1, 'Prime Farm', false)");
             s.execute("INSERT INTO demo.order_type VALUES (1, 'Broiler'), (2, 'Culls')");
-            s.execute("INSERT INTO demo.trip VALUES (100, 1, DATE '2026-12-20', 'Completed'), (101, 1, DATE '2026-12-22', 'Completed')");
+            s.execute("INSERT INTO demo.trip VALUES (100, 1, 'TR-0100', DATE '2026-12-20', 'Completed'), (101, 1, 'TR-0101', DATE '2026-12-22', 'Completed')");
             s.execute("INSERT INTO demo.\"order\" VALUES " +
                     "(1, 1, 100, 1, 100, 220.50, 110.00, 24255.00, true, false, TIMESTAMP '2026-12-20 10:00:00')," +
                     "(2, 1, 101, 2, 50, 90.00, 80.00, 7200.00, true, false, TIMESTAMP '2026-12-22 12:00:00')," +
-                    "(3, 1, 101, 1, 80, 180.00, 105.00, 18900.00, true, false, TIMESTAMP '2026-12-22 14:00:00')");
+                    "(3, 1, 101, 1, 80, 180.00, 105.00, 18900.00, true, false, TIMESTAMP '2026-12-22 14:00:00')," +
+                    "(4, 1, 101, 1, 40, 100.00, 130.00, 13000.00, true, false, TIMESTAMP '2026-12-22 15:00:00')");
             s.execute("INSERT INTO demo.party_order_relation VALUES " +
                     "(1, 1, 10, 1, 'VENDOR_DELIVERY', true, false)," +
                     "(2, 1, 10, 2, 'VENDOR_DELIVERY', true, false)," +
-                    "(3, 1, 20, 3, 'SUPPLIER_PICKUP', true, false)");
+                    "(3, 1, 20, 3, 'SUPPLIER_PICKUP', true, false)," +
+                    "(4, 1, 10, 4, 'VENDOR_DELIVERY', true, false)");
+            s.execute("INSERT INTO demo.vendor_delievery VALUES " +
+                    "(1, 1, 1, '47', false)," +
+                    "(2, 1, 2, '48', false)," +
+                    "(3, 1, 4, '48', false)");
         }
         TenantRepository tenantRepository = mock(TenantRepository.class);
         Tenant tenant = new Tenant();
@@ -85,7 +95,8 @@ class TradeRegisterServiceTest {
                 tenantConfService,
                 tenantRepository,
                 new TradeRegisterPdfRenderer(),
-                new TradeRegisterExcelWriter()
+                new TradeRegisterExcelWriter(),
+                new MultiItemSalesExcelWriter()
         );
     }
 
@@ -107,18 +118,18 @@ class TradeRegisterServiceTest {
     @Test
     void returnsSalesRegisterSortedNewestCreatedFirstWithPagination() {
         TradeRegisterPageResponse page0 = service.salesRegister(0, 1);
-        assertEquals(2L, page0.totalElements());
-        assertEquals(2, page0.totalPages());
-        assertEquals(0, new BigDecimal("31455.00").compareTo(page0.totalAmount()));
+        assertEquals(3L, page0.totalElements());
+        assertEquals(3, page0.totalPages());
+        assertEquals(0, new BigDecimal("44455.00").compareTo(page0.totalAmount()));
         assertEquals(1, page0.items().size());
-        assertEquals("Culls", page0.items().get(0).orderType());
-        assertEquals(0, new BigDecimal("7200.00").compareTo(page0.items().get(0).amount()));
+        assertEquals("Broiler", page0.items().get(0).orderType());
+        assertEquals(0, new BigDecimal("13000.00").compareTo(page0.items().get(0).amount()));
 
         TradeRegisterPageResponse page1 = service.salesRegister(1, 1);
         assertEquals(1, page1.items().size());
-        assertEquals("Broiler", page1.items().get(0).orderType());
+        assertEquals("Culls", page1.items().get(0).orderType());
         assertEquals("Alpha Buyer", page1.items().get(0).partyName());
-        assertEquals(0, new BigDecimal("31455.00").compareTo(page1.totalAmount()));
+        assertEquals(0, new BigDecimal("44455.00").compareTo(page1.totalAmount()));
     }
 
     @Test
@@ -136,8 +147,8 @@ class TradeRegisterServiceTest {
     void filtersByDateRangeAndStreamsPdf() {
         TradeRegisterPageResponse filtered = service.salesRegister(
                 0, 10, LocalDate.of(2026, 12, 22), LocalDate.of(2026, 12, 22));
-        assertEquals(1L, filtered.totalElements());
-        assertEquals("Culls", filtered.items().get(0).orderType());
+        assertEquals(2L, filtered.totalElements());
+        assertEquals("Broiler", filtered.items().get(0).orderType());
 
         ResponseStatusException invalidDates = assertThrows(ResponseStatusException.class,
                 () -> service.streamSalesRegisterPdf(LocalDate.of(2026, 12, 25), LocalDate.of(2026, 12, 20), new ByteArrayOutputStream()));
@@ -173,5 +184,29 @@ class TradeRegisterServiceTest {
         assertTrue(sheetXml.contains("Alpha Buyer"));
         assertTrue(sheetXml.contains("<mergeCells"));
         assertTrue(stylesXml.contains("<borders count=\"2\">"));
+
+        ByteArrayOutputStream multiOut = new ByteArrayOutputStream();
+        service.streamMultiItemSalesExcel(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), multiOut);
+        byte[] multiBytes = multiOut.toByteArray();
+        String multiSheetXml = "";
+        boolean hasGuideSheet = false;
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(multiBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
+                    multiSheetXml = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
+                } else if (entry.getName().contains("sheet2")) {
+                    hasGuideSheet = true;
+                }
+            }
+        } catch (Exception ex) {
+            throw new RuntimeException(ex);
+        }
+        assertFalse(hasGuideSheet);
+        assertTrue(multiSheetXml.contains("Sr No"));
+        assertTrue(multiSheetXml.contains("Broiler Birds &amp; Feed Sale in Open Market"));
+        assertTrue(multiSheetXml.contains("40 Birds"));
+        assertTrue(multiSheetXml.contains("TR-0101"));
+        assertTrue(multiSheetXml.contains("SUM(I3:I4)"));
     }
 }

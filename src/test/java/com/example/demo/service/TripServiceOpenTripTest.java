@@ -5,9 +5,11 @@ import com.example.demo.dto.SellingPartydto;
 import com.example.demo.dto.TripRetrieveResponse;
 import com.example.demo.entity.BuyingParty;
 import com.example.demo.entity.Order;
+import com.example.demo.entity.Route;
 import com.example.demo.entity.SellingParty;
 import com.example.demo.entity.Trip;
 import com.example.demo.entity.TripSequence;
+import com.example.demo.repository.RouteRepository;
 import com.example.demo.repository.TripRepository;
 import com.example.demo.repository.TripSequenceRepository;
 import com.example.demo.security.TenantContext;
@@ -40,6 +42,7 @@ class TripServiceOpenTripTest {
     private PartyOrderRelationService partyOrderRelations;
     private TenantConfService tenantConfService;
     private OpenTripSyncService openTripSyncService;
+    private RouteRepository routeRepository;
     private TripService service;
 
     @BeforeEach
@@ -53,6 +56,7 @@ class TripServiceOpenTripTest {
         partyOrderRelations = mock(PartyOrderRelationService.class);
         tenantConfService = mock(TenantConfService.class);
         openTripSyncService = mock(OpenTripSyncService.class);
+        routeRepository = mock(RouteRepository.class);
         TripSequence seq = new TripSequence();
         seq.setTenantId(1L);
         seq.setStartValue(1L);
@@ -79,7 +83,8 @@ class TripServiceOpenTripTest {
                 mock(PaymentService.class),
                 mock(ExpensesService.class),
                 tenantConfService,
-                openTripSyncService);
+                openTripSyncService,
+                routeRepository);
     }
 
     @AfterEach
@@ -178,5 +183,41 @@ class TripServiceOpenTripTest {
         assertEquals("Completed", updated.getStatus());
         assertEquals("OPEN", updated.getTripType());
         verify(openTripSyncService).syncFromPlannedTrip(22, request, 1L);
+    }
+
+    @Test
+    void createTripResolvesRouteNameFromRouteId() {
+        Route route = new Route();
+        route.setId(9);
+        route.setTenantId(1L);
+        route.setName("Pune - Mumbai");
+        route.setIsActive(true);
+        route.setIsDeleted(false);
+        when(routeRepository.findById(9)).thenReturn(Optional.of(route));
+
+        TripRetrieveResponse request = new TripRetrieveResponse();
+        request.setDate(LocalDate.of(2026, 12, 26));
+        request.setRouteId(9);
+
+        TripRetrieveResponse created = service.createTrip(request);
+
+        assertEquals(9, created.getRouteId());
+        assertEquals("Pune - Mumbai", created.getRoute());
+    }
+
+    @Test
+    void createTripRejectsRouteFromAnotherTenant() {
+        Route route = new Route();
+        route.setId(9);
+        route.setTenantId(2L);
+        route.setName("Other Tenant Route");
+        when(routeRepository.findById(9)).thenReturn(Optional.of(route));
+
+        TripRetrieveResponse request = new TripRetrieveResponse();
+        request.setDate(LocalDate.of(2026, 12, 26));
+        request.setRouteId(9);
+
+        ResponseStatusException ex = assertThrows(ResponseStatusException.class, () -> service.createTrip(request));
+        assertEquals(HttpStatus.BAD_REQUEST, ex.getStatusCode());
     }
 }
