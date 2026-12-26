@@ -58,12 +58,17 @@ public abstract class BaseExcelWriter<H> {
                             + "<Relationship Id=\"rId1\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet\" Target=\"worksheets/sheet1.xml\"/>"
                             + "<Relationship Id=\"rId2\" Type=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles\" Target=\"styles.xml\"/>"
                             + "</Relationships>");
-            writeZipEntry(zip, "xl/styles.xml", buildStylesXml());
+            writeZipEntry(zip, "xl/styles.xml", stylesXml());
 
             zip.putNextEntry(new ZipEntry("xl/worksheets/sheet1.xml"));
             BufferedWriter writer = new BufferedWriter(new OutputStreamWriter(zip, StandardCharsets.UTF_8), 16 * 1024);
             writer.write("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>");
             writer.write("<worksheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">");
+
+            String sheetViews = sheetViewsXml();
+            if (sheetViews != null && !sheetViews.isBlank()) {
+                writer.write(sheetViews);
+            }
 
             int[] widths = columnWidths();
             if (widths.length > 0) {
@@ -82,6 +87,14 @@ public abstract class BaseExcelWriter<H> {
         } catch (IOException ex) {
             throw new IllegalStateException("Failed to initialize Excel stream", ex);
         }
+    }
+
+    protected String stylesXml() {
+        return buildStylesXml();
+    }
+
+    protected String sheetViewsXml() {
+        return "";
     }
 
     protected abstract String sheetName(H header);
@@ -168,9 +181,35 @@ public abstract class BaseExcelWriter<H> {
             writer.write("\"/>");
         }
 
+        public void writeFormulaCell(int colIdx, String formula, BigDecimal cachedValue, int style) throws IOException {
+            writer.write("<c r=\"");
+            writer.write(colLetter(colIdx));
+            writer.write(Integer.toString(rowNum));
+            writer.write("\" s=\"");
+            writer.write(Integer.toString(style));
+            writer.write("\"><f>");
+            writer.write(escapeXml(formula));
+            writer.write("</f>");
+            if (cachedValue != null) {
+                writer.write("<v>");
+                writer.write(cachedValue.toPlainString());
+                writer.write("</v>");
+            }
+            writer.write("</c>");
+        }
+
         public void finishSheet(List<String> mergeRefs) throws IOException {
+            finishSheet(mergeRefs, null);
+        }
+
+        public void finishSheet(List<String> mergeRefs, String autoFilterRef) throws IOException {
             if (finished) return;
             writer.write("</sheetData>");
+            if (autoFilterRef != null && !autoFilterRef.isBlank()) {
+                writer.write("<autoFilter ref=\"");
+                writer.write(autoFilterRef);
+                writer.write("\"/>");
+            }
             if (mergeRefs != null && !mergeRefs.isEmpty()) {
                 writer.write("<mergeCells count=\"");
                 writer.write(Integer.toString(mergeRefs.size()));

@@ -18,7 +18,7 @@ import java.util.Optional;
 public class RoleService {
     private static final List<String> ADMIN_RESOURCES = List.of(
             "dashboard", "employees", "fleet", "vehicles", "trips", "finance",
-            "payments", "expenses", "deliveries", "suppliers", "vendor-destinations", "order-types", "users-roles",
+            "payments", "expenses", "deliveries", "suppliers", "vendor-destinations", "order-types", "routes", "users-roles",
             "layer-erp"
     );
 
@@ -41,11 +41,11 @@ public class RoleService {
     @Transactional
     public Role seedDefaultsForTenant(long tenantId) {
         Role adminRole = ensureRole(tenantId, "Organization Admin", ADMIN_RESOURCES, ADMIN_ACTIONS);
-        ensureRoleIncludes(adminRole, List.of("order-types"), Map.of(
-                "create", List.of("order-types"),
-                "update", List.of("order-types"),
-                "delete", List.of("order-types"),
-                "manage", List.of("order-types")
+        ensureRoleIncludes(adminRole, List.of("order-types", "routes"), Map.of(
+                "create", List.of("order-types", "routes"),
+                "update", List.of("order-types", "routes"),
+                "delete", List.of("order-types", "routes"),
+                "manage", List.of("order-types", "routes")
         ));
         ensureRole(tenantId, "Driver", List.of("trips", "deliveries"), Map.of());
         Role supervisorRole = ensureRole(tenantId, "Supervisor", List.of("dashboard", "deliveries"),

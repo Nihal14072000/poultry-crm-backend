@@ -24,6 +24,7 @@ public class TripRetrieveResponse {
     private Employee labour;
     private List<BuyingPartydto> buyingParties;
     private List<SellingPartydto> sellingParties;
+    private Integer routeId;
     private String route;
     private LocalDate date;
     private Integer pickupId;

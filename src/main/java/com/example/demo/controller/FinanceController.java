@@ -144,6 +144,15 @@ public class FinanceController {
         tradeRegisterService.streamPurchaseRegisterExcel(fromDate, toDate, response.getOutputStream());
     }
 
+    @GetMapping(value = "/sales-register/multi-item-excel", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public void salesRegisterMultiItemExcel(
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            HttpServletResponse response) throws IOException {
+        prepareExcelResponse(response, "multi-item-sales-" + fromDate + "-to-" + toDate + ".xlsx");
+        tradeRegisterService.streamMultiItemSalesExcel(fromDate, toDate, response.getOutputStream());
+    }
+
     private static void prepareExcelResponse(HttpServletResponse response, String filename) {
         response.setContentType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");
         response.setHeader(
