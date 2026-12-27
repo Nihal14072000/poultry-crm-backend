@@ -1,8 +1,10 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Tenant;
+import com.example.demo.report.BaseMultiItemExcelWriter.StreamSession;
+import com.example.demo.report.BaseMultiItemExcelWriter.TradeItemLine;
+import com.example.demo.report.MultiItemPurchaseExcelWriter;
 import com.example.demo.report.MultiItemSalesExcelWriter;
-import com.example.demo.report.MultiItemSalesExcelWriter.SalesItemLine;
 import com.example.demo.report.TradeRegisterExcelWriter;
 import com.example.demo.report.TradeRegisterExcelWriter.ExcelStreamSession;
 import com.example.demo.report.TradeRegisterPdfRenderer;
@@ -43,9 +45,10 @@ public class TradeRegisterService {
     private final TradeRegisterPdfRenderer pdfRenderer;
     private final TradeRegisterExcelWriter excelWriter;
     private final MultiItemSalesExcelWriter multiItemSalesExcelWriter;
+    private final MultiItemPurchaseExcelWriter multiItemPurchaseExcelWriter;
 
     public TradeRegisterService(JdbcClient jdbc, TenantConfService tenantConfService) {
-        this(jdbc, null, tenantConfService, null, null, null, null);
+        this(jdbc, null, tenantConfService, null, null, null, null, null);
     }
 
     public TradeRegisterService(
@@ -55,7 +58,7 @@ public class TradeRegisterService {
             TenantRepository tenantRepository,
             TradeRegisterPdfRenderer pdfRenderer
     ) {
-        this(jdbc, jdbcTemplate, tenantConfService, tenantRepository, pdfRenderer, null, null);
+        this(jdbc, jdbcTemplate, tenantConfService, tenantRepository, pdfRenderer, null, null, null);
     }
 
     public TradeRegisterService(
@@ -66,7 +69,20 @@ public class TradeRegisterService {
             TradeRegisterPdfRenderer pdfRenderer,
             TradeRegisterExcelWriter excelWriter
     ) {
-        this(jdbc, jdbcTemplate, tenantConfService, tenantRepository, pdfRenderer, excelWriter, null);
+        this(jdbc, jdbcTemplate, tenantConfService, tenantRepository, pdfRenderer, excelWriter, null, null);
+    }
+
+    public TradeRegisterService(
+            JdbcClient jdbc,
+            JdbcTemplate jdbcTemplate,
+            TenantConfService tenantConfService,
+            TenantRepository tenantRepository,
+            TradeRegisterPdfRenderer pdfRenderer,
+            TradeRegisterExcelWriter excelWriter,
+            MultiItemSalesExcelWriter multiItemSalesExcelWriter
+    ) {
+        this(jdbc, jdbcTemplate, tenantConfService, tenantRepository, pdfRenderer, excelWriter,
+                multiItemSalesExcelWriter, null);
     }
 
     @Autowired
@@ -77,7 +93,8 @@ public class TradeRegisterService {
             TenantRepository tenantRepository,
             TradeRegisterPdfRenderer pdfRenderer,
             TradeRegisterExcelWriter excelWriter,
-            MultiItemSalesExcelWriter multiItemSalesExcelWriter
+            MultiItemSalesExcelWriter multiItemSalesExcelWriter,
+            MultiItemPurchaseExcelWriter multiItemPurchaseExcelWriter
     ) {
         this.jdbc = jdbc;
         this.jdbcTemplate = jdbcTemplate;
@@ -86,6 +103,7 @@ public class TradeRegisterService {
         this.pdfRenderer = pdfRenderer;
         this.excelWriter = excelWriter;
         this.multiItemSalesExcelWriter = multiItemSalesExcelWriter;
+        this.multiItemPurchaseExcelWriter = multiItemPurchaseExcelWriter;
     }
 
     public record TradeRegisterRow(
@@ -178,13 +196,60 @@ public class TradeRegisterService {
 
     @Transactional(readOnly = true)
     public void streamMultiItemSalesExcel(LocalDate fromDate, LocalDate toDate, OutputStream out) {
+        if (multiItemSalesExcelWriter == null) {
+            throw new IllegalStateException("Multi-item sales Excel dependencies are not configured.");
+        }
+        String billNumberExpr = """
+                coalesce((
+                    select max(nullif(btrim(vd.bill_number), ''))
+                    from demo.vendor_delievery vd
+                    where vd.tenant_id = ?
+                      and vd.actual_order_id = o.id
+                      and coalesce(vd.isdeleted, false) is false
+                ), '')""";
+        streamMultiItemExcel(
+                PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE,
+                "demo.selling_party",
+                billNumberExpr,
+                true,
+                fromDate,
+                toDate,
+                () -> multiItemSalesExcelWriter.openStream(out)
+        );
+    }
+
+    @Transactional(readOnly = true)
+    public void streamMultiItemPurchaseExcel(LocalDate fromDate, LocalDate toDate, OutputStream out) {
+        if (multiItemPurchaseExcelWriter == null) {
+            throw new IllegalStateException("Multi-item purchase Excel dependencies are not configured.");
+        }
+        streamMultiItemExcel(
+                PartyOrderRelationService.SUPPLIER_PICKUP_PARTY_TYPE,
+                "demo.buying_party",
+                "''",
+                false,
+                fromDate,
+                toDate,
+                () -> multiItemPurchaseExcelWriter.openStream(out)
+        );
+    }
+
+    private void streamMultiItemExcel(
+            String relType,
+            String partyTable,
+            String srNoExpr,
+            boolean srNoUsesTenantParam,
+            LocalDate fromDate,
+            LocalDate toDate,
+            java.util.function.Supplier<StreamSession> sessionSupplier
+    ) {
         long tenantId = TenantContext.requireTenantId();
         tenantConfService.requireFeatureEnabled(TenantConfService.LOGISTICS_TRIPS_ENABLED);
         if (fromDate == null || toDate == null || fromDate.isAfter(toDate)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Valid fromDate and toDate are required.");
         }
-        if (jdbcTemplate == null || multiItemSalesExcelWriter == null) {
-            throw new IllegalStateException("Multi-item sales Excel dependencies are not configured.");
+        if (jdbcTemplate == null) {
+            throw new IllegalStateException("Multi-item Excel dependencies are not configured.");
         }
 
         String sql = """
@@ -194,13 +259,8 @@ public class TradeRegisterService {
                     t.trip_number as trip_number,
                     p.id as party_id,
                     p.name as party_name,
-                    coalesce((
-                        select max(nullif(btrim(vd.bill_number), ''))
-                        from demo.vendor_delievery vd
-                        where vd.tenant_id = ?
-                          and vd.actual_order_id = o.id
-                          and coalesce(vd.isdeleted, false) is false
-                    ), '') as bill_number,
+                    """ + srNoExpr + """
+                 as sr_no,
                     coalesce(nullif(btrim(ot.name), ''), 'Broiler') as order_type,
                     o.qty as qty,
                     o.weight as weight,
@@ -219,7 +279,8 @@ public class TradeRegisterService {
                  and o.tenant_id = ?
                  and coalesce(o.isactive, true) is true
                  and coalesce(o.isdeleted, false) is false
-                join demo.selling_party p
+                join """ + " " + partyTable + " " + """
+                p
                   on p.id = links.party_id
                  and p.tenant_id = ?
                  and coalesce(p.isdeleted, false) is false
@@ -235,41 +296,44 @@ public class TradeRegisterService {
                     coalesce(t."date", cast(o.createdate as date)) asc nulls last,
                     coalesce(t.trip_id, 0) asc,
                     p.id asc,
-                    bill_number asc,
+                    sr_no asc,
                     o.id asc
                 """;
 
-        try (MultiItemSalesExcelWriter.StreamSession session = multiItemSalesExcelWriter.openStream(out)) {
+        try (StreamSession session = sessionSupplier.get()) {
             final VoucherGroupKey[] currentKey = {null};
-            final List<SalesItemLine> currentGroup = new ArrayList<>();
+            final List<TradeItemLine> currentGroup = new ArrayList<>();
 
             jdbcTemplate.query(con -> {
                 PreparedStatement ps = con.prepareStatement(sql);
                 ps.setFetchSize(PDF_FETCH_SIZE);
-                ps.setLong(1, tenantId);
-                ps.setLong(2, tenantId);
-                ps.setString(3, PartyOrderRelationService.VENDOR_DELIVERY_PARTY_TYPE);
-                ps.setLong(4, tenantId);
-                ps.setLong(5, tenantId);
-                ps.setLong(6, tenantId);
-                ps.setDate(7, Date.valueOf(fromDate));
-                ps.setDate(8, Date.valueOf(toDate));
+                int idx = 1;
+                if (srNoUsesTenantParam) {
+                    ps.setLong(idx++, tenantId);
+                }
+                ps.setLong(idx++, tenantId);
+                ps.setString(idx++, relType);
+                ps.setLong(idx++, tenantId);
+                ps.setLong(idx++, tenantId);
+                ps.setLong(idx++, tenantId);
+                ps.setDate(idx++, Date.valueOf(fromDate));
+                ps.setDate(idx, Date.valueOf(toDate));
                 return ps;
             }, rs -> {
                 Date d = rs.getDate("tx_date");
                 LocalDate invDate = d != null ? d.toLocalDate() : null;
                 int tripId = rs.getInt("trip_id");
                 int partyId = rs.getInt("party_id");
-                String billNumber = rs.getString("bill_number");
+                String srNo = rs.getString("sr_no");
                 String orderType = rs.getString("order_type");
-                VoucherGroupKey key = new VoucherGroupKey(invDate, tripId, partyId, billNumber == null ? "" : billNumber);
+                VoucherGroupKey key = new VoucherGroupKey(invDate, tripId, partyId, srNo == null ? "" : srNo);
                 if (currentKey[0] != null && !Objects.equals(currentKey[0], key)) {
                     session.writeVoucherGroup(currentGroup);
                     currentGroup.clear();
                 }
                 currentKey[0] = key;
-                currentGroup.add(new SalesItemLine(
-                        billNumber,
+                currentGroup.add(new TradeItemLine(
+                        srNo,
                         invDate,
                         rs.getString("party_name"),
                         orderType,
@@ -289,7 +353,7 @@ public class TradeRegisterService {
         }
     }
 
-    private record VoucherGroupKey(LocalDate invDate, int tripId, int partyId, String billNumber) {}
+    private record VoucherGroupKey(LocalDate invDate, int tripId, int partyId, String srNo) {}
 
     private TradeRegisterPageResponse fetchRegister(
             String relType,
