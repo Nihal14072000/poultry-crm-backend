@@ -1,6 +1,7 @@
 package com.example.demo.service;
 
 import com.example.demo.entity.Tenant;
+import com.example.demo.report.MultiItemPurchaseExcelWriter;
 import com.example.demo.report.MultiItemSalesExcelWriter;
 import com.example.demo.report.TradeRegisterExcelWriter;
 import com.example.demo.report.TradeRegisterPdfRenderer;
@@ -96,7 +97,8 @@ class TradeRegisterServiceTest {
                 tenantRepository,
                 new TradeRegisterPdfRenderer(),
                 new TradeRegisterExcelWriter(),
-                new MultiItemSalesExcelWriter()
+                new MultiItemSalesExcelWriter(),
+                new MultiItemPurchaseExcelWriter()
         );
     }
 
@@ -206,7 +208,56 @@ class TradeRegisterServiceTest {
         assertTrue(multiSheetXml.contains("Sr No"));
         assertTrue(multiSheetXml.contains("Broiler Birds &amp; Feed Sale in Open Market"));
         assertTrue(multiSheetXml.contains("40 Birds"));
+        assertTrue(multiSheetXml.contains("<c r=\"A2\" s=\"3\"><v>1</v></c>"));
+        assertTrue(multiSheetXml.contains("<c r=\"A3\" s=\"9\"><v>2</v></c>"));
+        assertTrue(multiSheetXml.contains("<c r=\"A4\" s=\"9\"><v>2</v></c>"));
         assertTrue(multiSheetXml.contains("TR-0101"));
         assertTrue(multiSheetXml.contains("SUM(I3:I4)"));
+    }
+
+    @Test
+    void streamsMultiItemPurchaseExcelGroupedByTripAndParty() throws Exception {
+        try (Connection c = dataSource.getConnection(); Statement s = c.createStatement()) {
+            s.execute("INSERT INTO demo.order_type VALUES (3, 'FEED')");
+            s.execute("INSERT INTO demo.\"order\" VALUES " +
+                    "(5, 1, 101, 3, 10, 0.00, 1200.00, 12000.00, true, false, TIMESTAMP '2026-12-22 14:05:00')," +
+                    "(6, 1, 100, 1, 50, 110.00, 100.00, 11000.00, true, false, TIMESTAMP '2026-12-20 09:00:00')");
+            s.execute("INSERT INTO demo.party_order_relation VALUES " +
+                    "(5, 1, 20, 5, 'SUPPLIER_PICKUP', true, false)," +
+                    "(6, 1, 20, 6, 'SUPPLIER_PICKUP', true, false)");
+        }
+
+        ByteArrayOutputStream multiOut = new ByteArrayOutputStream();
+        service.streamMultiItemPurchaseExcel(LocalDate.of(2026, 12, 20), LocalDate.of(2026, 12, 22), multiOut);
+        byte[] multiBytes = multiOut.toByteArray();
+        String workbookXml = "";
+        String sheetXml = "";
+        boolean hasGuideSheet = false;
+        try (ZipInputStream zis = new ZipInputStream(new ByteArrayInputStream(multiBytes))) {
+            ZipEntry entry;
+            while ((entry = zis.getNextEntry()) != null) {
+                if ("xl/workbook.xml".equals(entry.getName())) {
+                    workbookXml = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
+                } else if ("xl/worksheets/sheet1.xml".equals(entry.getName())) {
+                    sheetXml = new String(zis.readAllBytes(), StandardCharsets.UTF_8);
+                } else if (entry.getName().contains("sheet2")) {
+                    hasGuideSheet = true;
+                }
+            }
+        }
+        assertFalse(hasGuideSheet);
+        assertTrue(workbookXml.contains("Multi_Item_Purchase_Data"));
+        assertTrue(sheetXml.contains("Purchase Ledger"));
+        assertTrue(sheetXml.contains("Purchase"));
+        assertTrue(sheetXml.contains("Prime Farm"));
+        assertTrue(sheetXml.contains("Broiler Birds Purchase"));
+        assertTrue(sheetXml.contains("FEED"));
+        assertTrue(sheetXml.contains("80 Birds"));
+        assertTrue(sheetXml.contains("<c r=\"A2\" s=\"3\"><v>1</v></c>"));
+        assertTrue(sheetXml.contains("<c r=\"A3\" s=\"9\"><v>2</v></c>"));
+        assertTrue(sheetXml.contains("<c r=\"A4\" s=\"9\"><v>2</v></c>"));
+        assertTrue(sheetXml.contains("TR-0100"));
+        assertTrue(sheetXml.contains("TR-0101"));
+        assertTrue(sheetXml.contains("SUM(I3:I4)"));
     }
 }
