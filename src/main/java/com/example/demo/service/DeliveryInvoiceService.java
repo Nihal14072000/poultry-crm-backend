@@ -5,6 +5,7 @@ import com.example.demo.entity.*;
 import com.example.demo.report.DeliveryInvoicePdfRenderer;
 import com.example.demo.repository.*;
 import com.example.demo.security.TenantContext;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -42,6 +43,7 @@ public class DeliveryInvoiceService {
     private final TenantRepository tenantRepository;
     private final TripPartyRelationRepository tripPartyRelationRepository;
     private final PartyOrderRelationService partyOrderRelationService;
+    private final RouteRepository routeRepository;
     private final DeliveryInvoicePdfRenderer pdfRenderer;
     private final TenantConfService tenantConfService;
     private final Path localStorageDir;
@@ -66,6 +68,30 @@ public class DeliveryInvoiceService {
             TenantConfService tenantConfService,
             @Value("${mortality.oracle-par-url:}") String oracleParUrl
     ) {
+        this(invoiceRepository, tripRepository, vendorDeliveryRepository, sellingPartyRepository,
+                employeeRepository, orderRepository, orderTypeRepository, paymentRepository,
+                tenantRepository, tripPartyRelationRepository, partyOrderRelationService,
+                null, pdfRenderer, tenantConfService, oracleParUrl);
+    }
+
+    @Autowired
+    public DeliveryInvoiceService(
+            DeliveryInvoiceRepository invoiceRepository,
+            TripRepository tripRepository,
+            VendorDeliveryRepository vendorDeliveryRepository,
+            SellingPartyRepository sellingPartyRepository,
+            EmployeeRepository employeeRepository,
+            OrderRepository orderRepository,
+            OrderTypeRepository orderTypeRepository,
+            PaymentRepository paymentRepository,
+            TenantRepository tenantRepository,
+            TripPartyRelationRepository tripPartyRelationRepository,
+            PartyOrderRelationService partyOrderRelationService,
+            RouteRepository routeRepository,
+            DeliveryInvoicePdfRenderer pdfRenderer,
+            TenantConfService tenantConfService,
+            @Value("${mortality.oracle-par-url:}") String oracleParUrl
+    ) {
         this.invoiceRepository = invoiceRepository;
         this.tripRepository = tripRepository;
         this.vendorDeliveryRepository = vendorDeliveryRepository;
@@ -77,6 +103,7 @@ public class DeliveryInvoiceService {
         this.tenantRepository = tenantRepository;
         this.tripPartyRelationRepository = tripPartyRelationRepository;
         this.partyOrderRelationService = partyOrderRelationService;
+        this.routeRepository = routeRepository;
         this.pdfRenderer = pdfRenderer;
         this.tenantConfService = tenantConfService;
         this.localStorageDir = Paths.get("./storage/invoices").toAbsolutePath().normalize();
@@ -270,6 +297,9 @@ public class DeliveryInvoiceService {
                     ? o.getTotal().setScale(2, RoundingMode.HALF_UP)
                     : weight.multiply(rate).setScale(2, RoundingMode.HALF_UP);
             if (qty <= 0 && weight.compareTo(BigDecimal.ZERO) <= 0) continue;
+            if (rate.compareTo(BigDecimal.ZERO) <= 0 || lineAmt.compareTo(BigDecimal.ZERO) <= 0) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fill up the rates to fetch PDF.");
+            }
             String label = orderTypeNames.getOrDefault(o.getOrderTypeId(), "Order #" + o.getOrderTypeId());
             lines.add(new DeliveryInvoicePdfRenderer.InvoiceLine(slNo++, label, qty, weight, lineAmt));
             totalBillAmount = totalBillAmount.add(lineAmt);
@@ -278,6 +308,9 @@ public class DeliveryInvoiceService {
         if (lines.isEmpty()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Enter at least one positive quantity or weight before generating an invoice.");
+        }
+        if (totalBillAmount.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Fill up the rates to fetch PDF.");
         }
 
         List<Payment> partyPayments = paymentRepository.findActiveByTripIdOrderByCreateDateDesc(tripId).stream()
@@ -330,13 +363,11 @@ public class DeliveryInvoiceService {
         String orgName = tenantRepository.findById(tenantId).map(Tenant::getName).orElse("BILAL TRADING ASSOCIATE");
         LocalDate invoiceDate = trip.getDate() != null ? trip.getDate() : LocalDate.now();
 
-        String dataHash = computeDataHash(
-                tripId, vendorDeliveryId, party.getId(), invoiceDate, supervisorName,
-                lines, totalBillAmount, outstandingBalance, upiReceived, cashReceived, otherReceived);
+        String invoiceNumber = resolveOrGenerateBillNumber(trip, delivery, tenantId, invoiceNumberOverride);
 
-        String invoiceNumber = (invoiceNumberOverride != null && !invoiceNumberOverride.isBlank())
-                ? invoiceNumberOverride
-                : buildInvoiceNumber(trip, party, tenantId);
+        String dataHash = computeDataHash(
+                invoiceNumber, tripId, vendorDeliveryId, party.getId(), invoiceDate, supervisorName,
+                lines, totalBillAmount, outstandingBalance, upiReceived, cashReceived, otherReceived);
 
         DeliveryInvoicePdfRenderer.InvoicePayload payload = new DeliveryInvoicePdfRenderer.InvoicePayload(
                 orgName,
@@ -368,27 +399,56 @@ public class DeliveryInvoiceService {
 
     public record LoadedPdf(byte[] bytes, String filename) {}
 
-    private String buildInvoiceNumber(Trip trip, SellingParty party, long tenantId) {
-        String rawTrip = trip.getTripNumber() != null ? trip.getTripNumber() : ("TR" + trip.getTripId());
-        String compactTrip = rawTrip.replaceAll("-", "").trim();
+    private String resolveOrGenerateBillNumber(
+            Trip trip,
+            VendorDelivery delivery,
+            long tenantId,
+            String invoiceNumberOverride
+    ) {
+        if (delivery.getBillNumber() != null && !delivery.getBillNumber().isBlank()) {
+            return delivery.getBillNumber().trim();
+        }
+        if (invoiceNumberOverride != null && !invoiceNumberOverride.isBlank()) {
+            return invoiceNumberOverride.trim();
+        }
+        Route route = resolveTripRouteForUpdate(trip, tenantId);
+        if (route == null || route.getBillPrefix() == null || route.getBillPrefix().isBlank()) {
+            return "NA";
+        }
+        long nextSeq = (route.getBillSequence() == null ? 0L : route.getBillSequence()) + 1L;
+        route.setBillSequence(nextSeq);
+        routeRepository.save(route);
 
-        List<TripPartyRelation> relations = tripPartyRelationRepository.findByTripId(
-                trip.getTripId(), org.springframework.data.domain.Sort.by("relationId").ascending());
-        int index = 1;
-        int pos = 0;
-        for (TripPartyRelation rel : relations) {
-            if ("S".equalsIgnoreCase(rel.getPartyType()) || "SELLING".equalsIgnoreCase(rel.getPartyType())) {
-                pos++;
-                if (Objects.equals(rel.getPartyId(), party.getId())) {
-                    index = pos;
-                    break;
-                }
+        String generated = route.getBillPrefix().trim().toUpperCase(Locale.ROOT)
+                + String.format("%04d", nextSeq);
+        delivery.setBillNumber(generated);
+        vendorDeliveryRepository.save(delivery);
+        return generated;
+    }
+
+    private Route resolveTripRouteForUpdate(Trip trip, long tenantId) {
+        if (routeRepository == null) {
+            return null;
+        }
+        if (trip.getRouteId() != null) {
+            Optional<Route> byId = routeRepository.findByIdAndTenantIdForUpdate(trip.getRouteId(), tenantId);
+            if (byId.isPresent()) {
+                return byId.get();
             }
         }
-        return compactTrip + String.format("%03d", index);
+        if (trip.getRoute() != null && !trip.getRoute().isBlank()) {
+            Optional<Route> byName = routeRepository
+                    .findFirstByTenantIdAndNameIgnoreCaseAndIsDeletedFalse(tenantId, trip.getRoute().trim());
+            if (byName.isPresent()) {
+                Route found = byName.get();
+                return routeRepository.findByIdAndTenantIdForUpdate(found.getId(), tenantId).orElse(found);
+            }
+        }
+        return null;
     }
 
     private String computeDataHash(
+            String invoiceNumber,
             Integer tripId,
             Integer vendorDeliveryId,
             Integer partyId,
@@ -402,7 +462,7 @@ public class DeliveryInvoiceService {
             BigDecimal otherReceived
     ) {
         StringBuilder sb = new StringBuilder();
-        sb.append(tripId).append('|').append(vendorDeliveryId).append('|').append(partyId).append('|')
+        sb.append(invoiceNumber).append('|').append(tripId).append('|').append(vendorDeliveryId).append('|').append(partyId).append('|')
                 .append(invoiceDate).append('|').append(supervisorName).append('|')
                 .append(totalBillAmount.toPlainString()).append('|')
                 .append(outstandingBalance.toPlainString()).append('|')

@@ -6,6 +6,9 @@ import com.example.demo.dto.TripVehicleDriversResponse;
 import com.example.demo.dto.TripRetrieveResponse;
 import com.example.demo.service.TripPdfService;
 import com.example.demo.service.TripPdfService.LoadedTripPdf;
+import com.example.demo.service.TripRateService;
+import com.example.demo.service.TripRateService.TripRateUpdateRequest;
+import com.example.demo.service.TripRateService.TripRatesResponse;
 import com.example.demo.service.TripService;
 import com.example.demo.service.TripDeliveryDetailsService;
 import com.example.demo.dto.TripDeliveryDetailsResponse;
@@ -37,13 +40,23 @@ public class TripController {
     private final ObjectMapper objectMapper;
     private final TripDeliveryDetailsService tripDeliveryDetailsService;
     private final TripPdfService tripPdfService;
+    private final TripRateService tripRateService;
 
     public TripController(
             TripService service,
             ObjectMapper objectMapper,
             TripDeliveryDetailsService tripDeliveryDetailsService
     ) {
-        this(service, objectMapper, tripDeliveryDetailsService, null);
+        this(service, objectMapper, tripDeliveryDetailsService, null, null);
+    }
+
+    public TripController(
+            TripService service,
+            ObjectMapper objectMapper,
+            TripDeliveryDetailsService tripDeliveryDetailsService,
+            TripPdfService tripPdfService
+    ) {
+        this(service, objectMapper, tripDeliveryDetailsService, tripPdfService, null);
     }
 
     @Autowired
@@ -51,12 +64,14 @@ public class TripController {
             TripService service,
             ObjectMapper objectMapper,
             TripDeliveryDetailsService tripDeliveryDetailsService,
-            TripPdfService tripPdfService
+            TripPdfService tripPdfService,
+            TripRateService tripRateService
     ) {
         this.service = service;
         this.objectMapper = objectMapper;
         this.tripDeliveryDetailsService = tripDeliveryDetailsService;
         this.tripPdfService = tripPdfService;
+        this.tripRateService = tripRateService;
     }
 
     public record PagedTripsResponse(
@@ -172,6 +187,19 @@ public class TripController {
         }
         return service.updateTrip(id, merged).map(ResponseEntity::ok)
                 .orElseGet(() -> ResponseEntity.notFound().build());
+    }
+
+    @GetMapping("/{id}/rates")
+    public ResponseEntity<TripRatesResponse> getRates(@PathVariable Integer id) {
+        return ResponseEntity.ok(tripRateService.getRates(id));
+    }
+
+    @PutMapping("/{id}/rates")
+    public ResponseEntity<TripRatesResponse> updateRates(
+            @PathVariable Integer id,
+            @RequestBody TripRateUpdateRequest request
+    ) {
+        return ResponseEntity.ok(tripRateService.updateRates(id, request));
     }
 
     @GetMapping(value = "/{id}/pdf", produces = MediaType.APPLICATION_PDF_VALUE)
