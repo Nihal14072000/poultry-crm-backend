@@ -25,6 +25,12 @@ public class Route extends TenantEntity implements ActiveRecord, TimestampedReco
     @Column(name = "name", length = 120, nullable = false)
     private String name;
 
+    @Column(name = "bill_prefix", length = 20)
+    private String billPrefix;
+
+    @Column(name = "bill_sequence", nullable = false)
+    private Long billSequence = 0L;
+
     @Column(name = "isactive")
     private Boolean isActive = true;
 
