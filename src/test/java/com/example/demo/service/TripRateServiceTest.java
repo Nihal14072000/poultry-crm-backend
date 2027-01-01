@@ -99,11 +99,11 @@ class TripRateServiceTest {
     }
 
     @Test
-    void getRatesShowsActualRateWhenPresentAndZeroWhenMissing() {
+    void getRatesShowsActualRateWhenPresentElseProposedElseZero() {
         Order proposedSellBroiler = order(101, 1, "100.00", "110.00");
         Order actualSellBroiler = order(102, 1, "98.00", "124.50");
         Order proposedSellNoActual = order(103, 1, "50.00", "115.00");
-        Order proposedBuyCulls = order(104, 2, "40.00", "85.00");
+        Order proposedBuyCulls = order(104, 2, "40.00", null);
         Order actualBuyBroiler = order(105, 1, "200.00", "92.00");
 
         SellingParty buyerA = new SellingParty();
@@ -167,7 +167,7 @@ class TripRateServiceTest {
         assertEquals(4, res.items().size());
         assertEquals(new BigDecimal("124.50"), res.items().get(0).rate());
         assertEquals("Buyer A", res.items().get(0).partyName());
-        assertEquals(new BigDecimal("0.00"), res.items().get(1).rate());
+        assertEquals(new BigDecimal("115.00"), res.items().get(1).rate());
         assertEquals("Buyer B", res.items().get(1).partyName());
         assertEquals(new BigDecimal("0.00"), res.items().get(2).rate());
         assertEquals("Culls", res.items().get(2).orderTypeName());
@@ -284,8 +284,8 @@ class TripRateServiceTest {
         o.setOrderTypeId(orderTypeId);
         o.setQty(50);
         o.setWeight(new BigDecimal(weight));
-        o.setRate(new BigDecimal(rate));
-        o.setTotal(new BigDecimal(weight).multiply(new BigDecimal(rate)));
+        o.setRate(rate == null ? null : new BigDecimal(rate));
+        o.setTotal(rate == null ? BigDecimal.ZERO : new BigDecimal(weight).multiply(new BigDecimal(rate)));
         o.setIsActive(true);
         o.setIsDeleted(false);
         return o;
