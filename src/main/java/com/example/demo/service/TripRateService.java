@@ -249,15 +249,20 @@ public class TripRateService {
                 if (isUsableOrder(order)) orderTypeIds.add(order.getOrderTypeId());
             }
             for (Integer orderTypeId : orderTypeIds) {
-                boolean hasProposed = bucket.proposedOrders().stream()
-                        .anyMatch(o -> isUsableOrder(o) && Objects.equals(o.getOrderTypeId(), orderTypeId));
+                List<Order> matchingProposed = bucket.proposedOrders().stream()
+                        .filter(o -> isUsableOrder(o) && Objects.equals(o.getOrderTypeId(), orderTypeId))
+                        .toList();
                 List<Order> matchingActuals = bucket.actualOrders().stream()
                         .filter(o -> isUsableOrder(o) && Objects.equals(o.getOrderTypeId(), orderTypeId))
                         .toList();
-                BigDecimal actualRate = matchingActuals.stream()
+                BigDecimal displayRate = matchingActuals.stream()
                         .map(Order::getRate)
                         .filter(Objects::nonNull)
                         .findFirst()
+                        .or(() -> matchingProposed.stream()
+                                .map(Order::getRate)
+                                .filter(Objects::nonNull)
+                                .findFirst())
                         .orElse(BigDecimal.ZERO);
                 String orderTypeName = orderTypeNames.getOrDefault(orderTypeId, "Item #" + orderTypeId);
                 target.add(new TripRateItemDto(
@@ -266,9 +271,9 @@ public class TripRateService {
                         bucket.partyName(),
                         orderTypeId,
                         orderTypeName,
-                        actualRate.setScale(2, RoundingMode.HALF_UP),
+                        displayRate.setScale(2, RoundingMode.HALF_UP),
                         !matchingActuals.isEmpty(),
-                        hasProposed
+                        !matchingProposed.isEmpty()
                 ));
             }
         }
