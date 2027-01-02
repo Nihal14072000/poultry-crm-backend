@@ -7,9 +7,12 @@ import com.example.demo.dto.PagedResponse;
 import com.example.demo.entity.FinanceOrderSettlement;
 import com.example.demo.entity.FinancePaymentAllocation;
 import com.example.demo.service.FinanceService;
+import com.example.demo.service.GroupSummaryService;
+import com.example.demo.service.GroupSummaryService.GroupSummaryPageResponse;
 import com.example.demo.service.TradeRegisterService;
 import com.example.demo.service.TradeRegisterService.TradeRegisterPageResponse;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -26,10 +29,21 @@ import java.util.Map;
 public class FinanceController {
     private final FinanceService service;
     private final TradeRegisterService tradeRegisterService;
+    private final GroupSummaryService groupSummaryService;
 
     public FinanceController(FinanceService service, TradeRegisterService tradeRegisterService) {
+        this(service, tradeRegisterService, null);
+    }
+
+    @Autowired
+    public FinanceController(
+            FinanceService service,
+            TradeRegisterService tradeRegisterService,
+            GroupSummaryService groupSummaryService
+    ) {
         this.service = service;
         this.tradeRegisterService = tradeRegisterService;
+        this.groupSummaryService = groupSummaryService;
     }
 
     @GetMapping("/settlements")
@@ -160,6 +174,29 @@ public class FinanceController {
             HttpServletResponse response) throws IOException {
         prepareExcelResponse(response, "multi-item-purchase-" + fromDate + "-to-" + toDate + ".xlsx");
         tradeRegisterService.streamMultiItemPurchaseExcel(fromDate, toDate, response.getOutputStream());
+    }
+
+    @GetMapping("/group-summary")
+    public GroupSummaryPageResponse groupSummary(
+            @RequestParam(defaultValue = "DEBTORS") String group,
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "25") int size) {
+        return groupSummaryService.getGroupSummary(group, fromDate, toDate, search, page, size);
+    }
+
+    @GetMapping(value = "/group-summary/excel", produces = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")
+    public void groupSummaryExcel(
+            @RequestParam(defaultValue = "DEBTORS") String group,
+            @RequestParam LocalDate fromDate,
+            @RequestParam LocalDate toDate,
+            @RequestParam(required = false) String search,
+            HttpServletResponse response) throws IOException {
+        String slug = "CREDITORS".equalsIgnoreCase(group) ? "creditors" : "debtors";
+        prepareExcelResponse(response, "group-summary-" + slug + "-" + fromDate + "-to-" + toDate + ".xlsx");
+        groupSummaryService.streamGroupSummaryExcel(group, fromDate, toDate, search, response.getOutputStream());
     }
 
     private static void prepareExcelResponse(HttpServletResponse response, String filename) {

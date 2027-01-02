@@ -30,6 +30,8 @@ public abstract class BaseExcelWriter<H> {
     protected static final int STYLE_TOTAL_LEFT = 11;
     protected static final int STYLE_TOTAL_INT = 12;
     protected static final int STYLE_TOTAL_DEC = 13;
+    protected static final int STYLE_DATA_DR_CR = 14;
+    protected static final int STYLE_TOTAL_DR_CR = 15;
 
     protected final ExcelSheetStream openWorkbookStream(OutputStream out, H header) {
         try {
@@ -243,9 +245,10 @@ public abstract class BaseExcelWriter<H> {
     protected static String buildStylesXml() {
         return "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\"?>"
                 + "<styleSheet xmlns=\"http://schemas.openxmlformats.org/spreadsheetml/2006/main\">"
-                + "<numFmts count=\"2\">"
+                + "<numFmts count=\"3\">"
                 + "<numFmt numFmtId=\"164\" formatCode=\"#,##0\"/>"
                 + "<numFmt numFmtId=\"165\" formatCode=\"#,##0.00\"/>"
+                + "<numFmt numFmtId=\"166\" formatCode=\"#,##0.00&quot; Dr&quot;;#,##0.00&quot; Cr&quot;;0.00\"/>"
                 + "</numFmts>"
                 + "<fonts count=\"4\">"
                 + "<font><sz val=\"10\"/><name val=\"Calibri\"/></font>"
@@ -271,7 +274,7 @@ public abstract class BaseExcelWriter<H> {
                 + "</border>"
                 + "</borders>"
                 + "<cellStyleXfs count=\"1\"><xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\"/></cellStyleXfs>"
-                + "<cellXfs count=\"14\">"
+                + "<cellXfs count=\"16\">"
                 + "<xf numFmtId=\"0\" fontId=\"0\" fillId=\"0\" borderId=\"0\" xfId=\"0\"/>"
                 + "<xf numFmtId=\"0\" fontId=\"2\" fillId=\"4\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>"
                 + "<xf numFmtId=\"0\" fontId=\"3\" fillId=\"4\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"center\" vertical=\"center\"/></xf>"
@@ -286,6 +289,8 @@ public abstract class BaseExcelWriter<H> {
                 + "<xf numFmtId=\"0\" fontId=\"1\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"left\" vertical=\"center\"/></xf>"
                 + "<xf numFmtId=\"164\" fontId=\"1\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>"
                 + "<xf numFmtId=\"165\" fontId=\"1\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>"
+                + "<xf numFmtId=\"166\" fontId=\"0\" fillId=\"0\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>"
+                + "<xf numFmtId=\"166\" fontId=\"1\" fillId=\"3\" borderId=\"1\" xfId=\"0\" applyNumberFormat=\"1\" applyFont=\"1\" applyFill=\"1\" applyBorder=\"1\" applyAlignment=\"1\"><alignment horizontal=\"right\" vertical=\"center\"/></xf>"
                 + "</cellXfs>"
                 + "<cellStyles count=\"1\"><cellStyle name=\"Normal\" xfId=\"0\" builtinId=\"0\"/></cellStyles>"
                 + "</styleSheet>";
